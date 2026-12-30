@@ -2,9 +2,7 @@ package com.civicfix.report.api;
 
 import com.civicfix.common.errors.InvalidFieldException;
 import com.civicfix.common.security.CurrentUser;
-import com.civicfix.report.domain.NearbyIssue;
 import com.civicfix.report.domain.NearbyIssues;
-import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,7 +22,7 @@ class NearbyController {
     }
 
     @GetMapping
-    List<NearbyIssue> nearby(
+    NearbyIssues.Groups nearby(
             @RequestParam double lat,
             @RequestParam double lng,
             @RequestParam long categoryId,
@@ -35,6 +33,6 @@ class NearbyController {
         if (!(lng >= -180 && lng <= 180)) {
             throw new InvalidFieldException("lng", "This is not a valid longitude.");
         }
-        return nearby.find(categoryId, lat, lng, CurrentUser.id(jwt));
+        return nearby.groups(categoryId, lat, lng, CurrentUser.id(jwt));
     }
 }
