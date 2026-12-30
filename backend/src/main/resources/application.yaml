@@ -15,8 +15,20 @@ spring:
     properties:
       hibernate.jdbc.time_zone: UTC
 
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 31MB # three photos plus the text fields
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+
 server:
   port: ${SERVER_PORT:8081}
+  tomcat:
+    # Read an oversized upload to the end, so the client gets the 413 instead of a dropped connection.
+    max-swallow-size: 50MB
 
 management:
   endpoints:
@@ -33,3 +45,8 @@ civicfix:
     login-window: 15m
     max-failures-per-account: 5
     max-failures-per-ip: 50
+  media:
+    directory: ${MEDIA_DIR:uploads}
+    orphan-cleanup-cron: "0 30 3 * * *"
+  reports:
+    max-per-hour: 10
