@@ -1,7 +1,9 @@
 package com.civicfix.report.domain;
 
+import java.util.List;
 import java.util.Set;
 import org.locationtech.jts.geom.Point;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,23 +11,28 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Stops two people who report the same new problem at the same moment from opening two issues.
  *
- * <p>UNFINISHED: {@link #check} does nothing yet, so that race is still open. DuplicateGuardTest
- * specifies it, and stays on the branch duplicate-guard until it passes.
+ * <p>The lock is PostgreSQL's, not Java's, because it has to last until the transaction ends and has to
+ * work when more than one copy of the application is running.
  */
 @Component
 class DuplicateGuard {
 
-    private final NearbyIssues nearby;
+    /** Advisory locks are just numbers. This one keeps ours apart from any other use of them. */
+    private static final int LOCK_SPACE = 1;
 
-    DuplicateGuard(NearbyIssues nearby) {
+    private final NearbyIssues nearby;
+    private final JdbcClient jdbc;
+
+    DuplicateGuard(NearbyIssues nearby, JdbcClient jdbc) {
         this.nearby = nearby;
+        this.jdbc = jdbc;
     }
 
     /**
      * Called by {@link ReportWriter} inside the submission transaction, just before a new issue is
      * opened. When this method returns normally, the caller inserts the issue and commits.
      *
-     * <p>It must guarantee that:
+     * <p>It guarantees that:
      *
      * <ol>
      *   <li>Of several submissions in one category, only one at a time gets past this method, and the
@@ -42,6 +49,16 @@ class DuplicateGuard {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void check(long categoryId, Point place, long reporterId, Set<Long> seenIssueIds) {
-        // TODO(you): the duplicate-locking logic goes here. See DESIGN.md sections 6 and 10.
+        // Waits here while another submission in this category is open. PostgreSQL releases the lock at
+        // commit, rollback or a lost connection, so there is no unlock to forget.
+        jdbc.sql("select pg_advisory_xact_lock(?, ?)")
+                .params(LOCK_SPACE, Math.toIntExact(categoryId))
+                .query(row -> {});
+
+        // Search only after the wait: the submission we waited for may have opened an issue right here.
+        List<NearbyIssue> candidates = nearby.find(categoryId, place, reporterId);
+        if (candidates.stream().anyMatch(issue -> !seenIssueIds.contains(issue.id()))) {
+            throw new PossibleDuplicateException(candidates);
+        }
     }
 }
