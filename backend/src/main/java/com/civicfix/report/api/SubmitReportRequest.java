@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -36,13 +37,21 @@ record SubmitReportRequest(
         Float gpsAccuracyM,
 
         @NotNull(message = "Add at least one photo.") @Size(min = 1, max = 3, message = "Add 1 to 3 photos.")
-        List<MultipartFile> photos) {
+        List<MultipartFile> photos,
+
+        /* Set when the citizen says it is the same problem as this issue. */
+        Long joinIssueId,
+
+        /* Nearby issues the citizen was shown and says are different problems. */
+        @Size(max = 100, message = "Too many issues.")
+        Set<Long> seenIssueIds) {
 
     NewReport toDomain(UUID idempotencyKey) {
         return new NewReport(
                 idempotencyKey, categoryId, description.strip().replace("\r\n", "\n"),
                 latitude, longitude, gpsAccuracyM,
-                photos.stream().map(SubmitReportRequest::bytes).toList());
+                photos.stream().map(SubmitReportRequest::bytes).toList(),
+                joinIssueId, seenIssueIds == null ? Set.of() : Set.copyOf(seenIssueIds));
     }
 
     private static byte[] bytes(MultipartFile file) {

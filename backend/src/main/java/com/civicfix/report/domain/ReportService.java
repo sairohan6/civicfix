@@ -1,5 +1,6 @@
 package com.civicfix.report.domain;
 
+import com.civicfix.common.errors.ConflictException;
 import com.civicfix.common.errors.InvalidFieldException;
 import com.civicfix.common.errors.TooManyRequestsException;
 import com.civicfix.common.paging.Sorting;
@@ -44,8 +45,7 @@ public class ReportService {
     }
 
     /**
-     * Every submission opens a new issue for now. Suggesting and joining a nearby issue, and the
-     * category lock, come with milestone 3. Priority stays at its default until milestone 6.
+     * Joins the chosen issue or opens a new one. Priority stays at its default until milestone 6.
      *
      * <p>Not transactional itself, because photos are processed first; see {@link ReportWriter}.
      */
@@ -61,8 +61,9 @@ public class ReportService {
         List<String> photoKeys = images.store(input.photos());
         try {
             return writer.write(input, reporterId, photoKeys);
-        } catch (DataIntegrityViolationException e) {
-            // The same request arrived twice at once and the other copy won the unique key.
+        } catch (DataIntegrityViolationException | ConflictException e) {
+            // The same request may have arrived twice at once. The other copy then holds the unique key,
+            // and its new issue even looks like a nearby duplicate of this one.
             return find(input, reporterId).orElseThrow(() -> e);
         }
     }

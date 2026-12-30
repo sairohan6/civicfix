@@ -1,6 +1,7 @@
 package com.civicfix.report.domain;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public record NewReport(
@@ -10,7 +11,9 @@ public record NewReport(
         double latitude,
         double longitude,
         Float gpsAccuracyM,
-        List<byte[]> photos) {
+        List<byte[]> photos,
+        Long joinIssueId,
+        Set<Long> seenIssueIds) {
 
     /** The default would print the citizen's exact location. */
     @Override
