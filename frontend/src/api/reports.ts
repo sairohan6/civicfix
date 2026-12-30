@@ -41,6 +41,10 @@ export interface NewReport {
   description: string
   place: Place
   photos: File[]
+  /** The nearby issue this report is about, or null for a new problem. */
+  joinIssueId: number | null
+  /** Nearby issues the citizen was shown and said are different. */
+  seenIssueIds: number[]
 }
 
 export async function getCategories(signal?: AbortSignal): Promise<Category[]> {
@@ -65,5 +69,7 @@ export async function submitReport(report: NewReport, idempotencyKey: string): P
   form.set('longitude', String(report.place.longitude))
   if (report.place.accuracyM !== null) form.set('gpsAccuracyM', String(report.place.accuracyM))
   for (const photo of report.photos) form.append('photos', photo)
+  if (report.joinIssueId !== null) form.set('joinIssueId', String(report.joinIssueId))
+  for (const id of report.seenIssueIds) form.append('seenIssueIds', String(id))
   await api.post('/reports', form, { headers: { 'Idempotency-Key': idempotencyKey } })
 }

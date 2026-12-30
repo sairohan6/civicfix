@@ -5,6 +5,7 @@ import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { CardListSkeleton } from '../../components/Skeleton'
+import { formatDate } from '../../components/formatDate'
 import { StatusBadge } from '../../components/StatusBadge'
 import { ReportPhoto } from './ReportPhoto'
 
@@ -108,8 +109,4 @@ function Step({ title, children }: { title: string; children: string }) {
       <p className="mt-0.5 text-caption text-muted">{children}</p>
     </li>
   )
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
 }
