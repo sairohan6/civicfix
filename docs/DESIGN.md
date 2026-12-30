@@ -364,6 +364,7 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | GET /issues/nearby?lat&lng&categoryId | signed in | Duplicate candidates |
 | POST /reports | signed in | Multipart. Optional `joinIssueId`; needs `Idempotency-Key` |
 | GET /reports/mine | signed in | Own reports with issue status |
+| GET /images/{id} | uploader | One private photo. Department admins and assigned workers gain access with their milestones |
 | GET /public/issues?bbox&category&status | public | Map data, no identities |
 | GET /issues/{id} | signed in | Details; fields depend on role |
 | GET /issues/{id}/timeline | signed in | Status history |

@@ -1,0 +1,93 @@
+package com.civicfix.report.domain;
+
+import com.civicfix.common.errors.InvalidFieldException;
+import com.civicfix.common.errors.TooManyRequestsException;
+import com.civicfix.common.paging.Sorting;
+import com.civicfix.issue.domain.IssueService;
+import com.civicfix.issue.domain.IssueSummary;
+import com.civicfix.media.domain.ImageService;
+import com.civicfix.report.data.ReportRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+
+@Service
+public class ReportService {
+
+    private final ReportRepository reports;
+    private final ReportWriter writer;
+    private final IssueService issues;
+    private final ImageService images;
+    private final ReportProperties properties;
+    private final Clock clock;
+
+    ReportService(
+            ReportRepository reports,
+            ReportWriter writer,
+            IssueService issues,
+            ImageService images,
+            ReportProperties properties,
+            Clock clock) {
+        this.reports = reports;
+        this.writer = writer;
+        this.issues = issues;
+        this.images = images;
+        this.properties = properties;
+        this.clock = clock;
+    }
+
+    /**
+     * Every submission opens a new issue for now. Suggesting and joining a nearby issue, and the
+     * category lock, come with milestone 3. Priority stays at its default until milestone 6.
+     *
+     * <p>Not transactional itself, because photos are processed first; see {@link ReportWriter}.
+     */
+    public Report submit(NewReport input, long reporterId) {
+        Optional<Report> earlier = find(input, reporterId);
+        if (earlier.isPresent()) {
+            return earlier.get();
+        }
+        checkRate(reporterId);
+        if (!issues.categoryExists(input.categoryId())) {
+            throw new InvalidFieldException("categoryId", "Choose a category from the list.");
+        }
+        List<String> photoKeys = images.store(input.photos());
+        try {
+            return writer.write(input, reporterId, photoKeys);
+        } catch (DataIntegrityViolationException e) {
+            // The same request arrived twice at once and the other copy won the unique key.
+            return find(input, reporterId).orElseThrow(() -> e);
+        }
+    }
+
+    public Page<MyReport> mine(long reporterId, Pageable pageable) {
+        Page<Report> page = reports.findByReporterId(
+                reporterId, Sorting.allowOnly(pageable, Set.of("createdAt")));
+        // Two extra queries for the whole page, instead of two for every report on it.
+        Map<Long, IssueSummary> summaries =
+                issues.summaries(page.stream().map(Report::getIssueId).distinct().toList());
+        Map<Long, List<Long>> photos = images.idsByReport(page.stream().map(Report::getId).toList());
+        return page.map(r -> new MyReport(
+                r, summaries.get(r.getIssueId()), photos.getOrDefault(r.getId(), List.of())));
+    }
+
+    private Optional<Report> find(NewReport input, long reporterId) {
+        return reports.findByReporterIdAndIdempotencyKey(reporterId, input.idempotencyKey());
+    }
+
+    private void checkRate(long reporterId) {
+        Duration window = Duration.ofHours(1);
+        if (reports.countByReporterIdAndCreatedAtAfter(reporterId, clock.instant().minus(window))
+                >= properties.maxPerHour()) {
+            throw new TooManyRequestsException(
+                    "You have sent many reports in the last hour. Try again later.", window);
+        }
+    }
+}
