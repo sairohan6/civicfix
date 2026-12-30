@@ -1,4 +1,6 @@
 import { Navigate, Outlet } from 'react-router'
+import { AppLayout } from '../components/AppLayout'
+import { PublicLayout } from '../components/PublicLayout'
 import { useSession } from './session'
 
 export function RequireSession() {
@@ -12,6 +14,13 @@ export function RequireSignedOut() {
   const { status } = useSession()
   if (status === 'restoring') return <Restoring />
   return status === 'signedOut' ? <Outlet /> : <Navigate to="/" replace />
+}
+
+/** The map is public: members keep their navigation, visitors get a plain header. */
+export function MapLayout() {
+  const { status } = useSession()
+  if (status === 'restoring') return <Restoring />
+  return status === 'signedIn' ? <AppLayout /> : <PublicLayout />
 }
 
 function Restoring() {
