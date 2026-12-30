@@ -10,8 +10,10 @@ import { PageHeader } from '../../components/PageHeader'
 import { CardListSkeleton } from '../../components/Skeleton'
 import { useToast } from '../../components/toast'
 import { LocationPicker } from './LocationPicker'
+import { NearbyChoice } from './NearbyChoice'
 import { PhotoPicker } from './PhotoPicker'
 import type { PickedPhoto } from './photos'
+import { useNearby } from './useNearby'
 
 export function ReportPage() {
   const [categories, setCategories] = useState<Category[] | null>(null)
@@ -48,7 +50,7 @@ export function ReportPage() {
   )
 }
 
-type Errors = Partial<Record<'categoryId' | 'photos' | 'location' | 'description', string>>
+type Errors = Partial<Record<'categoryId' | 'photos' | 'location' | 'nearby' | 'description', string>>
 
 function ReportForm({ categories }: { categories: Category[] }) {
   const navigate = useNavigate()
@@ -59,6 +61,7 @@ function ReportForm({ categories }: { categories: Category[] }) {
   const [categoryId, setCategoryId] = useState('')
   const [photos, setPhotos] = useState<PickedPhoto[]>([])
   const [place, setPlace] = useState<Place | null>(null)
+  const nearby = useNearby(categoryId, place)
   const [description, setDescription] = useState('')
   const [errors, setErrors] = useState<Errors>({})
   const [failure, setFailure] = useState<string | null>(null)
@@ -78,6 +81,7 @@ function ReportForm({ categories }: { categories: Category[] }) {
       ...(!categoryId && { categoryId: 'Choose a category.' }),
       ...(photos.length === 0 && { photos: 'Add at least one photo.' }),
       ...(!place && { location: 'Set the location.' }),
+      ...(nearby.needsChoice && { nearby: 'Choose one, so the same problem is not reported twice.' }),
       ...((length < 10 || length > 2000) && { description: 'Use 10 to 2000 characters.' }),
     }
   }
@@ -93,16 +97,17 @@ function ReportForm({ categories }: { categories: Category[] }) {
     }
     setSending(true)
     try {
-      await submitReport({ categoryId, description, place, photos: photos.map((p) => p.file) }, idempotencyKey)
+      await submitReport({ categoryId, description, place, photos: photos.map((p) => p.file), ...nearby.answer }, idempotencyKey)
       showToast('Your report was sent.')
       navigate('/')
     } catch (error) {
-      const { message, fields } = toProblem(error)
+      const { message, fields, candidates } = toProblem(error)
       const { latitude, longitude, gpsAccuracyM, ...rest } = fields
       const location = latitude ?? longitude ?? gpsAccuracyM
-      setErrors({ ...rest, ...(location && { location }) })
+      if (candidates) nearby.replace(candidates)
+      setErrors({ ...rest, ...(location && { location }), ...(candidates?.length && { nearby: message }) })
       setRefused((n) => n + 1)
-      setFailure(message)
+      setFailure(candidates?.length ? null : message)
       setSending(false)
     }
   }
@@ -117,6 +122,7 @@ function ReportForm({ categories }: { categories: Category[] }) {
         </Select>
         <PhotoPicker photos={photos} onChange={(update) => { setPhotos(update); clear('photos') }} error={errors.photos} />
         <LocationPicker place={place} onChange={(next) => { setPlace(next); clear('location') }} error={errors.location} />
+        <NearbyChoice nearby={nearby} error={errors.nearby} onChoose={() => clear('nearby')} />
         <TextArea label="Describe it" required maxLength={2000} value={description} error={errors.description}
           hint="What is wrong, and anything that helps the team find it. At least 10 characters."
           onChange={(event) => { setDescription(event.target.value); clear('description') }} />

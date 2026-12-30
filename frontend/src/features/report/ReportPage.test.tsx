@@ -18,12 +18,15 @@ function gps(answer: (ok: PositionCallback, fail: PositionErrorCallback) => void
 const reading = (latitude: number, longitude: number, accuracy: number) =>
   ({ coords: { latitude, longitude, accuracy } }) as GeolocationPosition
 
-async function openForm(submit: Reply = () => ({ status: 201 })) {
+const nearbyIssue = { id: 42, category: 'Water leak', status: 'ASSIGNED', distanceM: 8, reportedAt: '2026-12-30T10:00:00Z', reporters: 3, reportedByMe: false }
+
+async function openForm(submit: Reply = () => ({ status: 201 }), nearby: object[] = []) {
   const sent: InternalAxiosRequestConfig[] = []
   fakeServer({
     '/refresh': () => ({ status: 200, data: sessionFor('t') }),
     '/categories': () => ({ status: 200, data: [{ id: 7, name: 'Water leak' }] }),
     '/reports/mine': () => emptyPage,
+    '/issues/nearby': () => ({ status: 200, data: nearby }),
     '/reports': (config) => {
       sent.push(config)
       return submit(config)
@@ -141,4 +144,60 @@ test('server field errors appear beside the right question', async () => {
   await user.click(send())
   const group = await screen.findByRole('group', { name: 'Photos' })
   expect(await within(group).findByText(/could not be read/)).toBeInTheDocument()
+})
+
+async function fillWithPin(user: ReturnType<typeof userEvent.setup>) {
+  await fill(user)
+  await user.click(screen.getByRole('button', { name: 'Put pin at map centre' }))
+}
+
+test('nearby issues need an answer, and joining sends the chosen one', async () => {
+  const { sent, user } = await openForm(undefined, [nearbyIssue])
+  await fillWithPin(user)
+  const same = await screen.findByRole('radio', { name: /Yes, it is this problem.*Assigned.*8 m away.*3 people/ })
+  expect(same).not.toBeChecked()
+  await user.click(send())
+  expect(screen.getByText(/Choose one/)).toBeInTheDocument()
+  expect(sent).toHaveLength(0)
+
+  await user.click(same)
+  await user.click(send())
+  expect(await screen.findByText('Your report was sent.')).toBeInTheDocument()
+  const form = sent[0].data as FormData
+  expect(form.get('joinIssueId')).toBe('42')
+  expect(form.has('seenIssueIds')).toBe(false)
+})
+
+test('a different problem tells the server which issues were seen', async () => {
+  const { sent, user } = await openForm(undefined, [nearbyIssue, { ...nearbyIssue, id: 43 }])
+  await fillWithPin(user)
+  await user.click(await screen.findByRole('radio', { name: 'No, mine is a different problem' }))
+  await user.click(send())
+  expect(await screen.findByText('Your report was sent.')).toBeInTheDocument()
+  const form = sent[0].data as FormData
+  expect(form.getAll('seenIssueIds')).toEqual(['42', '43'])
+  expect(form.has('joinIssueId')).toBe(false)
+})
+
+test('an issue I already reported cannot be joined again', async () => {
+  const { user } = await openForm(undefined, [{ ...nearbyIssue, reportedByMe: true }])
+  await fillWithPin(user)
+  expect(await screen.findByRole('radio', { name: /already reported this one/ })).toBeDisabled()
+})
+
+test('a conflict from the server shows its candidates, keeps the form and asks', async () => {
+  let conflicts = 1
+  const { sent, user } = await openForm(() =>
+    conflicts-- > 0
+      ? { status: 409, data: { detail: 'Someone has already reported a problem here.', candidates: [nearbyIssue] } }
+      : { status: 201 },
+  )
+  await fillWithPin(user)
+  await user.click(send())
+  expect(await screen.findByText('Someone has already reported a problem here.')).toBeInTheDocument()
+  expect(screen.getByLabelText('Describe it')).toHaveValue('Pipe leaking by the gate')
+  await user.click(screen.getByRole('radio', { name: 'No, mine is a different problem' }))
+  await user.click(send())
+  expect(await screen.findByText('Your report was sent.')).toBeInTheDocument()
+  expect((sent[1].data as FormData).getAll('seenIssueIds')).toEqual(['42'])
 })
