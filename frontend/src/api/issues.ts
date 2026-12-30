@@ -4,12 +4,19 @@ import type { ClosureReason, IssueStatus } from './reports'
 /** An open issue that a new report may be about. */
 export interface NearbyIssue {
   id: number
+  categoryId: number
   category: string
   status: IssueStatus
   distanceM: number
   reportedAt: string
   reporters: number
   reportedByMe: boolean
+}
+
+/** Only `sameCategory` needs an answer before sending. */
+export interface NearbyGroups {
+  sameCategory: NearbyIssue[]
+  otherCategories: NearbyIssue[]
 }
 
 export interface PublicIssue {
@@ -36,9 +43,9 @@ export interface MapQuery {
 
 export async function getNearbyIssues(
   categoryId: string, place: { latitude: number; longitude: number }, signal?: AbortSignal,
-): Promise<NearbyIssue[]> {
+): Promise<NearbyGroups> {
   const params = { categoryId, lat: place.latitude, lng: place.longitude }
-  return (await api.get<NearbyIssue[]>('/issues/nearby', { params, signal })).data
+  return (await api.get<NearbyGroups>('/issues/nearby', { params, signal })).data
 }
 
 export async function getPublicIssues(query: MapQuery, signal?: AbortSignal): Promise<PublicIssues> {
