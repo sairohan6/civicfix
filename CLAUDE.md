@@ -78,7 +78,7 @@ A trustworthy, modern civic app: clean and friendly, not an admin template. Appl
 
 ## Commands
 
-Keep current as the project grows. Ports: backend 8081, frontend 5173, database 5432. The backend needs JDK 21, and the build fails on any other version. In PowerShell, set it for the current window first:
+Keep current as the project grows. Ports: backend 8081, frontend 5173, phone testing 5174, database 5432. The backend needs JDK 21, and the build fails on any other version. In PowerShell, set it for the current window first:
 
 `$env:JAVA_HOME = "C:\Program Files\Java\jdk-21"`
 
@@ -87,6 +87,7 @@ Keep current as the project grows. Ports: backend 8081, frontend 5173, database 
 - Backend: `cd backend; .\mvnw spring-boot:run`
 - Backend tests: `cd backend; .\mvnw verify` (Docker must be running)
 - Frontend: `cd frontend; npm run dev`, then open http://localhost:5173
+- On a phone (same Wi-Fi): `cd frontend; npm run phone`, then open the `https://<Wi-Fi address>:5174` it prints and accept the certificate warning. Development only; it serves a build, so run it again after changes. Never weaken the cookie settings instead.
 - Frontend checks: `cd frontend; npm run lint; npm test; npm run build`
 
 ## Git
