@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { toProblem, type Problem } from '../../api/problem'
 import { useSession } from '../../auth/session'
 import { Button } from '../../components/Button'
-import { Field } from '../../components/Field'
+import { Input } from '../../components/Input'
 import { AuthLayout } from './AuthLayout'
 
 export function LoginPage() {
@@ -27,16 +27,16 @@ export function LoginPage() {
 
   return (
     <AuthLayout title="Sign in" error={problem?.message}>
-      <form onSubmit={submit} className="mt-6 space-y-4">
-        <Field label="Email" type="email" autoComplete="email" required value={email}
+      <form onSubmit={submit} className="mt-6 space-y-5">
+        <Input label="Email" type="email" autoComplete="email" required value={email}
           onChange={(e) => setEmail(e.target.value)} error={problem?.fields.email} />
-        <Field label="Password" type="password" autoComplete="current-password" required value={password}
+        <Input label="Password" type="password" autoComplete="current-password" required value={password}
           onChange={(e) => setPassword(e.target.value)} error={problem?.fields.password} />
-        <Button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
+        <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
       </form>
-      <p className="mt-6 text-sm text-slate-700">
+      <p className="mt-6 text-muted">
         New here?{' '}
-        <Link to="/register" className="font-medium text-teal-800 underline">Create an account</Link>
+        <Link to="/register" className="inline-block py-3 font-semibold text-primary underline">Create an account</Link>
       </p>
     </AuthLayout>
   )

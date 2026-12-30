@@ -4,6 +4,7 @@ import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { SessionProvider } from './auth/SessionProvider'
+import { ToastProvider } from './components/ToastProvider'
 import { AppRoutes } from './routes'
 import { fakeServer, sessionFor } from './test/fakeServer'
 
@@ -12,7 +13,9 @@ function open(path: string) {
     <StrictMode>
       <MemoryRouter initialEntries={[path]}>
         <SessionProvider>
-          <AppRoutes />
+          <ToastProvider>
+            <AppRoutes />
+          </ToastProvider>
         </SessionProvider>
       </MemoryRouter>
     </StrictMode>,
@@ -20,6 +23,8 @@ function open(path: string) {
 }
 
 const noCookie = () => ({ status: 401 })
+const signedIn = () => ({ status: 200, data: sessionFor('t') })
+const reports = (...items: object[]) => () => ({ status: 200, data: { items, page: 0, size: 20, totalItems: items.length, totalPages: 1 } })
 
 test('home sends a signed-out visitor to sign in', async () => {
   fakeServer({ '/refresh': noCookie })
@@ -32,7 +37,7 @@ test('a page load restores the session with a single refresh', async () => {
   open('/')
   expect(await screen.findByRole('heading', { name: 'Hello, Asha' })).toBeInTheDocument()
   // StrictMode runs effects twice; a second refresh would look like token theft.
-  expect(calls).toEqual(['/refresh'])
+  expect(calls.filter((path) => path === '/refresh')).toHaveLength(1)
 })
 
 test('registering signs the new citizen in, and signing out returns to sign in', async () => {
@@ -41,6 +46,7 @@ test('registering signs the new citizen in, and signing out returns to sign in',
     '/register': () => ({ status: 201 }),
     '/login': () => ({ status: 200, data: sessionFor('t') }),
     '/logout': () => ({ status: 204 }),
+    '/reports/mine': reports(),
   })
   open('/register')
   const user = userEvent.setup()
@@ -50,6 +56,8 @@ test('registering signs the new citizen in, and signing out returns to sign in',
   await user.click(screen.getByRole('button', { name: 'Create account' }))
   expect(await screen.findByRole('heading', { name: 'Hello, Asha' })).toBeInTheDocument()
 
+  expect(screen.getByText('Your account is ready.')).toBeInTheDocument()
+  await user.click(screen.getAllByRole('link', { name: 'Account' })[0])
   await user.click(screen.getByRole('button', { name: 'Sign out' }))
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
 })
@@ -83,4 +91,35 @@ test('a failed sign-in shows the reason', async () => {
   await user.type(screen.getByLabelText('Password'), 'wrong password')
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Email or password is incorrect.')
+})
+
+test('home explains itself when there are no reports', async () => {
+  fakeServer({ '/refresh': signedIn, '/reports/mine': reports() })
+  open('/')
+  expect(await screen.findByRole('heading', { name: 'You have not reported anything yet' })).toBeInTheDocument()
+  for (const link of screen.getAllByRole('link', { name: /report/i })) expect(link).toHaveAttribute('href', '/report')
+})
+
+test('home lists reports, and an unverified closure does not read as verified', async () => {
+  const report = { id: 1, issueId: 1, category: 'Water leak', description: 'Leaking pipe', createdAt: '2026-12-30T10:00:00Z', photoIds: [] }
+  fakeServer({
+    '/refresh': signedIn,
+    '/reports/mine': reports(
+      { ...report, status: 'IN_PROGRESS', closureReason: null },
+      { ...report, id: 2, status: 'CLOSED', closureReason: 'UNVERIFIED' },
+    ),
+  })
+  open('/')
+  expect(await screen.findByText('In progress')).toBeInTheDocument()
+  expect(screen.getByText('Closed, not verified')).toBeInTheDocument()
+})
+
+test('home offers a retry when reports fail to load', async () => {
+  let working = false
+  fakeServer({ '/refresh': signedIn, '/reports/mine': () => (working ? reports()() : { status: 500 }) })
+  open('/')
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  working = true
+  await userEvent.setup().click(retry)
+  expect(await screen.findByRole('heading', { name: 'You have not reported anything yet' })).toBeInTheDocument()
 })

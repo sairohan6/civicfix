@@ -16,7 +16,7 @@ export function RequireSignedOut() {
 
 function Restoring() {
   return (
-    <p role="status" className="p-8 text-center text-slate-600">
+    <p role="status" className="p-8 text-center text-muted">
       Loading…
     </p>
   )

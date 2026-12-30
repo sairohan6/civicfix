@@ -1,16 +1,39 @@
+import { CircleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Logo } from '../../brand/Logo'
+import { StreetPicture } from '../../brand/StreetPicture'
+import { PageHeader } from '../../components/PageHeader'
 
-export function AuthLayout({ title, error, children }: { title: string; error?: string; children: ReactNode }) {
+interface Props {
+  title: string
+  error?: string
+  children: ReactNode
+}
+
+export function AuthLayout({ title, error, children }: Props) {
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-sm px-4 py-10">
-      <p className="font-semibold text-teal-800">CivicFix</p>
-      <h1 className="mt-6 text-2xl font-semibold text-slate-900">{title}</h1>
-      {error && (
-        <p role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">
-          {error}
-        </p>
-      )}
-      {children}
-    </main>
+    <div className="min-h-dvh bg-surface lg:grid lg:grid-cols-2">
+      <div className="relative overflow-hidden bg-primary text-on-primary lg:flex lg:min-h-dvh lg:flex-col">
+        <div className="relative z-1 max-w-xl p-5 pb-40 lg:p-12">
+          <Logo inverted />
+          <p className="mt-5 text-heading lg:mt-16 lg:text-title">It’s fixed when you say it’s fixed.</p>
+          <p className="mt-2 hidden max-w-md text-on-primary-muted lg:block">
+            Report a pothole, a broken light or a leak. When the team says it is done, the people who
+            reported it can confirm or dispute the fix.
+          </p>
+        </div>
+        <StreetPicture className="absolute inset-x-0 bottom-0 h-40 w-full lg:h-3/5" />
+      </div>
+      <main className="mx-auto w-full max-w-md px-5 py-8 lg:self-center lg:py-12">
+        <PageHeader title={title} />
+        {error && (
+          <p role="alert" className="mt-5 flex items-start gap-2 rounded-lg bg-danger-tint px-4 py-3 font-semibold text-danger">
+            <CircleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+        )}
+        {children}
+      </main>
+    </div>
   )
 }
