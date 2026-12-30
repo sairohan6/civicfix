@@ -14,16 +14,21 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
 
     // PostGIS points are longitude first. The status list matches IssueStatus.OPEN; a test checks it.
     String POINT = "cast(ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326) as geography)";
-    String NEARBY_COLUMNS = "select i.id, c.name as category, i.status, i.created_at, "
+    String NEARBY_COLUMNS = "select i.id, i.category_id, c.name as category, i.status, i.created_at, "
             + "ST_Distance(i.location, " + POINT + ") as distance_m";
-    String NEARBY_CONDITION = " from civic_issue i join category c on c.id = i.category_id"
-            + " where i.category_id = :categoryId"
-            + " and i.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')"
+    String FROM_OPEN = " from civic_issue i join category c on c.id = i.category_id"
+            + " where i.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')";
+    String NEARBY_CONDITION = FROM_OPEN + " and i.category_id = :categoryId"
             + " and ST_DWithin(i.location, " + POINT + ", c.duplicate_radius_m)";
 
     /** Open issues of the category within that category's own duplicate radius, nearest first. */
     @Query(nativeQuery = true, value = NEARBY_COLUMNS + NEARBY_CONDITION + " order by distance_m, i.id limit 20")
     List<NearbyRow> findOpenNear(long categoryId, double latitude, double longitude);
+
+    /** Open issues of every other category within a fixed distance, nearest first. */
+    @Query(nativeQuery = true, value = NEARBY_COLUMNS + FROM_OPEN + " and i.category_id <> :categoryId"
+            + " and ST_DWithin(i.location, " + POINT + ", :metres) order by distance_m, i.id limit 5")
+    List<NearbyRow> findOpenNearInOtherCategories(long categoryId, double latitude, double longitude, double metres);
 
     /**
      * The same rule for one issue, and locks its row until the transaction ends, so the issue cannot be
@@ -50,6 +55,7 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
 
     interface NearbyRow {
         Long getId();
+        Long getCategoryId();
         String getCategory();
         IssueStatus getStatus();
         Double getDistanceM();

@@ -17,6 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class IssueService {
 
+    /** Not more than the smallest category radius (20 m), so switching category still offers the issue. */
+    private static final double OTHER_CATEGORY_RADIUS_M = 15;
+
     private final CategoryRepository categories;
     private final CivicIssueRepository issues;
 
@@ -34,9 +37,19 @@ public class IssueService {
     }
 
     public List<OpenIssue> openNear(long categoryId, Point place) {
-        return issues.findOpenNear(categoryId, place.getY(), place.getX()).stream()
-                .map(r -> new OpenIssue(
-                        r.getId(), r.getCategory(), r.getStatus(), r.getDistanceM(), r.getCreatedAt()))
+        return toOpenIssues(issues.findOpenNear(categoryId, place.getY(), place.getX()));
+    }
+
+    /** People file one problem under different categories, so these are worth showing, but only as a hint. */
+    public List<OpenIssue> openNearInOtherCategories(long categoryId, Point place) {
+        return toOpenIssues(issues.findOpenNearInOtherCategories(
+                categoryId, place.getY(), place.getX(), OTHER_CATEGORY_RADIUS_M));
+    }
+
+    private static List<OpenIssue> toOpenIssues(List<CivicIssueRepository.NearbyRow> rows) {
+        return rows.stream()
+                .map(r -> new OpenIssue(r.getId(), r.getCategoryId(), r.getCategory(), r.getStatus(),
+                        r.getDistanceM(), r.getCreatedAt()))
                 .toList();
     }
 

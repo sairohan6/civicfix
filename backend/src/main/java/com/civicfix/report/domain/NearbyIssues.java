@@ -24,13 +24,22 @@ public class NearbyIssues {
         this.reports = reports;
     }
 
-    public List<NearbyIssue> find(long categoryId, double latitude, double longitude, long userId) {
-        return find(categoryId, Places.of(latitude, longitude), userId);
+    /** Only {@code sameCategory} needs an answer before sending; the other group is a hint. */
+    public record Groups(List<NearbyIssue> sameCategory, List<NearbyIssue> otherCategories) {}
+
+    public Groups groups(long categoryId, double latitude, double longitude, long userId) {
+        Point place = Places.of(latitude, longitude);
+        return new Groups(
+                find(categoryId, place, userId),
+                describe(issues.openNearInOtherCategories(categoryId, place), userId));
     }
 
     /** Nearest first. Runs in the caller's transaction if there is one. */
     List<NearbyIssue> find(long categoryId, Point place, long userId) {
-        List<OpenIssue> found = issues.openNear(categoryId, place);
+        return describe(issues.openNear(categoryId, place), userId);
+    }
+
+    private List<NearbyIssue> describe(List<OpenIssue> found, long userId) {
         if (found.isEmpty()) {
             return List.of();
         }
@@ -39,7 +48,7 @@ public class NearbyIssues {
                 .collect(Collectors.toMap(ReporterCount::getIssueId, ReporterCount::getReporters));
         Set<Long> mine = new HashSet<>(reports.findIssueIdsReportedBy(userId, ids));
         return found.stream()
-                .map(i -> new NearbyIssue(i.id(), i.category(), i.status(), Math.round(i.distanceM()),
+                .map(i -> new NearbyIssue(i.id(), i.categoryId(), i.category(), i.status(), Math.round(i.distanceM()),
                         i.createdAt(), reporters.getOrDefault(i.id(), 0L), mine.contains(i.id())))
                 .toList();
     }

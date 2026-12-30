@@ -56,12 +56,31 @@ class NearbyAndJoinTest {
 
         var response = client.get(ravi, path(pothole, LAT + 15 * METRE));
 
-        assertThat(response.<List<Integer>>read("$[*].id")).containsExactly((int) near, (int) far);
-        assertThat(response.<List<Integer>>read("$[*].distanceM")).containsExactly(3, 15);
-        assertThat(response.<List<Integer>>read("$[*].reporters")).containsExactly(1, 2);
-        assertThat(response.<List<Boolean>>read("$[*].reportedByMe")).containsExactly(false, true);
-        assertThat(response.<java.util.Map<String, Object>>read("$[0]")).containsOnlyKeys(
-                "id", "category", "status", "distanceM", "reportedAt", "reporters", "reportedByMe");
+        assertThat(response.<List<Integer>>read("$.sameCategory[*].id")).containsExactly((int) near, (int) far);
+        assertThat(response.<List<Integer>>read("$.sameCategory[*].distanceM")).containsExactly(3, 15);
+        assertThat(response.<List<Integer>>read("$.sameCategory[*].reporters")).containsExactly(1, 2);
+        assertThat(response.<List<Boolean>>read("$.sameCategory[*].reportedByMe")).containsExactly(false, true);
+        assertThat(response.<java.util.Map<String, Object>>read("$.sameCategory[0]")).containsOnlyKeys(
+                "id", "categoryId", "category", "status", "distanceM", "reportedAt", "reporters", "reportedByMe");
+    }
+
+    @Test
+    void otherCategoriesWithin15MetresAreAHintThatNeverBlocks() {
+        long hole = client.report(asha, pothole, LAT, LNG).issueId();
+        long tooFar = client.report(asha, client.category("Water leak"), LAT - 16 * METRE, LNG).issueId();
+
+        var near = client.get(ravi, path(garbage, LAT));
+        assertThat(near.<List<Integer>>read("$.sameCategory[*].id")).isEmpty();
+        assertThat(near.<List<Integer>>read("$.otherCategories[*].id")).containsExactly((int) hole);
+        assertThat(near.<List<Integer>>read("$.otherCategories[*].categoryId")).containsExactly((int) pothole);
+        assertThat(client.get(ravi, path(garbage, LAT + 16 * METRE)).<List<Integer>>read("$.otherCategories[*].id"))
+                .doesNotContain((int) hole, (int) tooFar);
+
+        assertThat(client.report(ravi, garbage, LAT, LNG).status()).isEqualTo(201);
+        // After switching category, the server asks about the issue as usual.
+        assertThat(client.report(ravi, pothole, LAT, LNG).candidateIds()).containsExactly(hole);
+        client.setStatus(hole, "RESOLVED", null, null);
+        assertThat(client.get(ravi, path(garbage, LAT)).<List<Integer>>read("$.otherCategories[*].id")).isEmpty();
     }
 
     @ParameterizedTest
@@ -117,7 +136,7 @@ class NearbyAndJoinTest {
     }
 
     private List<Long> nearby(long user, long category, double lat) {
-        return client.get(user, path(category, lat)).<List<Number>>read("$[*].id").stream()
+        return client.get(user, path(category, lat)).<List<Number>>read("$.sameCategory[*].id").stream()
                 .map(Number::longValue).toList();
     }
 
