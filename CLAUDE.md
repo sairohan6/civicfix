@@ -17,7 +17,7 @@ Civic issue reporting where a fix counts only after the people who reported it c
 
 - Backend: Java 21, Spring Boot 4.1.x, Maven, Spring Security, Spring Data JPA, Flyway
 - Database: PostgreSQL with PostGIS
-- Frontend: React, TypeScript, Vite, Tailwind CSS, React Router, Axios, Leaflet
+- Frontend: React, TypeScript, Vite, Tailwind CSS, React Router, Axios, Leaflet, lucide-react for icons
 - Tests: JUnit 5, Testcontainers, Vitest
 
 Not in the MVP: Redis, WebSockets, Python services, microservices, LLM features. Do not add them or other new infrastructure without asking.
@@ -52,6 +52,21 @@ compose.yaml PostgreSQL with PostGIS
 - PostGIS points are longitude first, then latitude.
 - Secrets come from environment variables. Commit `.env.example`, never `.env`.
 - Do not log passwords, tokens or exact citizen locations.
+
+## Visual design
+
+A trustworthy, modern civic app: clean and friendly, not an admin template. Applies to every screen.
+
+- Colours, text sizes and shadows come only from the tokens in `frontend/src/index.css`. Tailwind's default palette and sizes are switched off; add a token there rather than a one-off value.
+- One strong colour, `primary` (road-sign blue), on neutral backgrounds. It marks the main action, links and the current page.
+- Each issue status has one fixed colour, shown only through `StatusBadge` and always with its text label. "Closed, verified" and "Closed, not verified" must never look alike.
+- Font: Public Sans, bundled with the app. Use `text-title`, `text-heading`, `text-body` and `text-caption`; nothing smaller.
+- Build screens from `src/components`: Button, Input, Card, StatusBadge, EmptyState, Skeleton, toast and PageHeader. Extend these before making a new one.
+- Signed-in pages sit inside `AppLayout`: bottom navigation on phones, sidebar from 1024 px. "Report a problem" stays one tap away in both.
+- Every list has a loading, empty, error and filled state. An empty state says what will appear and what to do next.
+- Contrast is at least 4.5:1 for text and 3:1 for input borders (`tokens.test.ts` checks this). Keep the visible focus ring, and make tap targets at least 44 px high.
+- No decorative animation, fake data or controls that do nothing.
+- Check each new screen at 360 px and 1280 px wide before calling it done.
 
 ## Tests
 
