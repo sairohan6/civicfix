@@ -16,7 +16,7 @@ import org.springframework.context.annotation.Import;
     "civicfix.media.directory=target/test-uploads"
 })
 @AutoConfigureMockMvc
-@Import(TestInfrastructure.class)
+@Import({TestInfrastructure.class, ReportTestClient.class})
 public @interface IntegrationTest {
 
     String JWT_SECRET = "test-only-secret-test-only-secret-0123";

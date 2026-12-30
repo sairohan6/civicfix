@@ -1,0 +1,84 @@
+package com.civicfix.issue;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.civicfix.IntegrationTest;
+import com.civicfix.ReportTestClient;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+
+@IntegrationTest
+class PublicMapTest {
+
+    private static final String BOX = "/api/v1/public/issues?bbox=78.4,17.3,78.6,17.5";
+
+    @Autowired
+    ReportTestClient client;
+
+    private long pothole;
+    private long garbage;
+    private long asha;
+
+    @BeforeEach
+    void setUp() {
+        client.clearMap();
+        pothole = client.category("Pothole");
+        garbage = client.category("Uncollected");
+        asha = client.citizen();
+    }
+
+    @Test
+    void anyoneSeesIssuesWithoutPrivateDetails() {
+        client.report(asha, pothole, 17.4123456, 78.5123456);
+
+        var response = client.get(null, BOX);
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.<Map<String, Object>>read("$.items[0]"))
+                .containsOnlyKeys("id", "category", "status", "closureReason", "latitude", "longitude", "reportedAt")
+                .containsEntry("latitude", 17.4123).containsEntry("longitude", 78.5123);
+        assertThat(response.body()).doesNotContain("Private Name", "needs fixing", "17.41234");
+    }
+
+    @Test
+    void onlyIssuesInsideTheBoxAndCategoryAreReturned() {
+        long hole = client.report(asha, pothole, 17.41, 78.51).issueId();
+        long bin = client.report(asha, garbage, 17.42, 78.51).issueId();
+        client.report(asha, pothole, 17.6, 78.51); // north of the box
+
+        assertThat(ids(BOX)).containsExactly(bin, hole);
+        assertThat(ids(BOX + "&category=" + pothole)).containsExactly(hole);
+        assertThat(ids("/api/v1/public/issues?bbox=-180,-90,180,90")).hasSize(3);
+    }
+
+    @Test
+    void rejectedAndMergedIssuesStayHidden() {
+        long shown = client.report(asha, pothole, 17.41, 78.51).issueId();
+        long rejected = client.report(asha, pothole, 17.42, 78.51).issueId();
+        long merged = client.report(asha, pothole, 17.43, 78.51).issueId();
+        long verified = client.report(asha, pothole, 17.44, 78.51).issueId();
+        client.setStatus(rejected, "REJECTED", null, null);
+        client.setStatus(merged, "CLOSED", "MERGED", shown);
+        client.setStatus(verified, "CLOSED", "CITIZEN_VERIFIED", null);
+
+        assertThat(ids(BOX)).containsExactly(verified, shown);
+        assertThat(ids(BOX + "&status=REPORTED,ASSIGNED")).containsExactly(shown);
+        assertThat(ids(BOX + "&status=CLOSED")).containsExactly(verified);
+        assertThat(client.get(null, BOX + "&status=REJECTED").status()).isEqualTo(400);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "1,2,3", "a,b,c,d", "78.6,17.3,78.4,17.5", "78.4,17.3,200,17.5", "NaN,17.3,78.6,17.5"})
+    void refusesABadBox(String box) {
+        assertThat(client.get(null, "/api/v1/public/issues?bbox=" + box).status()).isEqualTo(400);
+    }
+
+    private List<Long> ids(String path) {
+        return client.get(null, path).<List<Number>>read("$.items[*].id").stream().map(Number::longValue).toList();
+    }
+}

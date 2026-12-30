@@ -20,6 +20,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,12 +49,16 @@ class ReportApiTest {
     @Autowired
     ImageService images;
 
+    private final AtomicInteger places = new AtomicInteger();
     private long asha;
     private long ravi;
     private long pothole;
 
     @BeforeEach
     void setUp() {
+        // Other tests' issues must not count as nearby.
+        jdbc.sql("update civic_issue set status = 'REJECTED', closure_reason = null, merged_into_id = null").update();
+        places.set(0);
         asha = createCitizen();
         ravi = createCitizen();
         pothole = jdbc.sql("select id from category where name like 'Pothole%'").query(Long.class).single();
@@ -173,7 +178,7 @@ class ReportApiTest {
             for (int i = 0; i < threads; i++) {
                 futures.add(pool.submit(() -> {
                     barrier.await();
-                    var response = submit(asha, form(key));
+                    var response = submit(asha, samePlace(key));
                     return response.getStatus() + response.getContentAsString();
                 }));
             }
@@ -246,6 +251,11 @@ class ReportApiTest {
         assertThat(this.<java.util.Map<String, String>>json(response, "$.errors")).containsOnlyKeys(field);
     }
 
+    /** A true repeat: the same key and the same place. */
+    private MockMultipartHttpServletRequestBuilder samePlace(UUID key) {
+        return custom(String.valueOf(pothole), "17.385", "78.4867", key);
+    }
+
     private MockMultipartHttpServletRequestBuilder form(UUID key) {
         return form(key, DESCRIPTION, 1);
     }
@@ -259,7 +269,8 @@ class ReportApiTest {
     private MockMultipartHttpServletRequestBuilder withFields(
             MockMultipartHttpServletRequestBuilder request, String description, int photos) {
         request.param("categoryId", String.valueOf(pothole)).param("description", description)
-                .param("latitude", "17.385").param("longitude", "78.4867");
+                .param("latitude", String.valueOf(17.385 + places.getAndIncrement() * 0.01))
+                .param("longitude", "78.4867");
         for (int i = 0; i < photos; i++) {
             request.file(photo());
         }
@@ -267,8 +278,13 @@ class ReportApiTest {
     }
 
     private MockMultipartHttpServletRequestBuilder custom(String categoryId, String latitude, String longitude) {
+        return custom(categoryId, latitude, longitude, UUID.randomUUID());
+    }
+
+    private MockMultipartHttpServletRequestBuilder custom(
+            String categoryId, String latitude, String longitude, UUID key) {
         var request = multipart("/api/v1/reports").file(photo());
-        request.header("Idempotency-Key", UUID.randomUUID())
+        request.header("Idempotency-Key", key)
                 .param("categoryId", categoryId).param("description", DESCRIPTION)
                 .param("latitude", latitude).param("longitude", longitude);
         return request;
