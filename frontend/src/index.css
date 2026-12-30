@@ -89,3 +89,16 @@
     cursor: pointer;
   }
 }
+
+/* Leaflet's stylesheet is not in a layer, so these rules cannot be either: layered rules would lose. */
+.leaflet-container.leaflet-container {
+  font: inherit;
+}
+
+/* Its zoom buttons are smaller than our 44 px minimum. */
+.leaflet-container .leaflet-bar a.leaflet-control-zoom-in,
+.leaflet-container .leaflet-bar a.leaflet-control-zoom-out {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+}
