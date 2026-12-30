@@ -1,0 +1,481 @@
+# CivicFix: Design
+
+Status: proposed, v1. This document decides scope and architecture. If code and this document disagree, fix one of them in the same commit.
+
+## 1. Project analysis
+
+CivicFix takes location-tagged reports of civic problems, groups reports about the same physical problem into one issue, routes the issue to a worker, and does not count it as fixed until the people who reported it have had a chance to confirm or dispute the fix.
+
+The original spec is strong on modules but has four gaps that affect the design:
+
+| Gap in the spec | Decision |
+|---|---|
+| Status, assignment and priority sit on the *complaint*, but duplicates share an underlying *issue*. Ten reports of one pothole would have ten statuses. | Status, priority and assignment live on `civic_issue`. A `report` is one citizen's immutable account of it. |
+| "Citizen verified" does not say which citizen when an issue has many reporters, or what happens if nobody replies. | Rules in section 9. |
+| No operator is named, and no municipal integration exists. | First deployment is a campus or gated community (section 2). |
+| Priority counts both "affected citizens" and "duplicate reports", which are almost the same number. | One signal: distinct reporters. |
+
+## 2. Problem validation and existing solutions
+
+- Hyderabad already has an official app. GHMC launched [MyCURE](https://telanganatoday.com/ghmc-launches-mycure-app-for-faster-civic-grievance-redressal) in February 2026 with complaint filing and tracking.
+- Filing is not the weak point; closure is. Residents have alleged that complaints get [marked resolved with no work done](https://www.deccanchronicle.com/southern-states/telangana/civic-officials-close-complaints-without-resolution-1946755). Similar allegations exist [in Pune](https://www.freepressjournal.in/pune/pune-pmc-care-complaints-closed-without-action-allege-citizens).
+- Location-based duplicate suggestion is not new. [FixMyStreet](https://www.mysociety.org/2019/04/24/stop-right-there-thats-already-been-reported/), which is open source, prompts users with nearby open reports in the same category.
+- Citizen feedback on closure has been tried too: [Bengaluru's Sahaaya 2.0](https://www.deccanherald.com/amp/story/india%2Fkarnataka%2Fbengaluru%2Fsahaaya-2-0-s-double-escalation-feature-plugs-no-resolution-gap-2873920) let citizens escalate unresolved complaints twice.
+
+**What this means:** do not claim that CivicFix invented any single feature, and do not pitch it as a replacement for a municipal app.
+
+**First deployment:** a college campus or gated community. It has a real maintenance team, a small area, and an administrator who can say yes. The data model works unchanged for a ward later.
+
+## 3. Proposed solution and differentiators
+
+1. **Closure that has to be earned.** Closing needs an after-photo and a verification window. An issue nobody confirmed is closed as `UNVERIFIED` and reported separately, never blended into the success rate.
+2. **Reports and issues are separate records.** Merging never destroys a citizen's report, and every reporter follows the same issue.
+3. **Explainable priority.** Each score is stored with its breakdown, so an admin can see why one issue outranks another.
+
+Headline metric: **verified resolution rate** = issues closed as `CITIZEN_VERIFIED` / all issues closed as `CITIZEN_VERIFIED` or `UNVERIFIED`.
+
+## 4. Requirements
+
+### Functional (MVP)
+
+- F1 Register, log in, refresh, log out.
+- F2 Submit a report with category, description, 1 to 3 photos and a location that can be corrected on the map.
+- F3 Before submission, show nearby open issues of the same category and let the citizen join one.
+- F4 Department admins review, reject with a reason, merge, assign and reassign.
+- F5 Workers see their tasks, start work, and resolve with an after-photo.
+- F6 Reporters confirm or dispute a resolution.
+- F7 Every status change is recorded and shown as a timeline.
+- F8 In-app notifications; overdue issues escalate automatically.
+- F9 Public map without personal data.
+- F10 Admin dashboard: open, overdue, verified resolution rate, median resolution time, counts by category and department.
+
+### Non-functional
+
+| Area | Target |
+|---|---|
+| Latency | p95 under 300 ms for nearby search with 100,000 seeded issues, measured on a stated machine |
+| Correctness | No lost transitions or double assignment under concurrent requests, proven by tests |
+| Privacy | Public endpoints never return reporter identity; image metadata is stripped |
+| Recovery | Nightly database backup, with one restore actually rehearsed |
+| Usability | Reporting works on a 360 px wide phone |
+
+These are targets, not results. Put numbers on a resume only after measuring them.
+
+## 5. Roles and use cases
+
+| Action | Citizen | Worker | Dept admin | Super admin |
+|---|---|---|---|---|
+| View public map | yes | yes | yes | yes |
+| Submit or join an issue | yes | yes | yes | yes |
+| Confirm or dispute a fix | own reported issues | no | no | no |
+| Start or resolve work | no | assigned to self | no | no |
+| Review, reject, merge, assign | no | no | own department | all |
+| Move an issue to another department | no | no | own department | all |
+| Manage workers | no | no | own department | all |
+| Manage departments, categories, admins | no | no | no | yes |
+
+Self-registration always creates a citizen. Other roles are granted by an admin. "Own department" is checked in the service layer against the database; a role check alone is not enough.
+
+## 6. Architecture
+
+A modular monolith: one Spring Boot application, one PostgreSQL database, one React app. Merging, assigning and closing each touch several tables, and a single transaction makes them safe. Splitting services would replace that with distributed coordination for no benefit at this size.
+
+```mermaid
+flowchart LR
+  subgraph Client
+    UI[React app]
+  end
+  subgraph App[Spring Boot application]
+    AUTH[identity]
+    REP[report]
+    ISS[issue]
+    WRK[workforce]
+    NOT[notification]
+    ANA[analytics]
+    MED[media]
+  end
+  DB[(PostgreSQL and PostGIS)]
+  FS[(Image storage)]
+  UI -->|REST with JWT| App
+  REP --> ISS
+  REP --> MED
+  WRK --> ISS
+  ISS -->|domain events| NOT
+  App --> DB
+  MED --> FS
+```
+
+### Changes to the requested stack
+
+| Requested | Decision | Reason |
+|---|---|---|
+| Redis | Defer | Nothing needs it on one instance. Add it when a measurement shows a slow read, or when a second instance needs shared rate limits. |
+| WebSockets | Defer; poll every 30 s | Status changes over hours, not milliseconds. |
+| Python and OpenCV | Defer | Needs labelled data the project does not have yet. |
+| JavaScript or TypeScript | TypeScript | API types catch contract mistakes early. |
+| Everything else | Keep | |
+
+Versions: Java 21, Spring Boot 4.1.x, current stable PostgreSQL with a matching PostGIS image. Confirm the latest patch when scaffolding.
+
+### Backend packages
+
+Package by feature, then by layer:
+
+```
+com.civicfix
+  common/        errors, security config, paging, clock
+  identity/      users, tokens
+  report/        submission, nearby suggestions
+  issue/         lifecycle, merge, priority, verification
+  workforce/     departments, workers, assignments
+  media/         validation, metadata stripping, storage
+  notification/  in-app messages, escalation jobs
+  analytics/     read-only queries
+```
+
+Each feature contains `api` (controllers, DTOs), `domain` (entities, rules) and `data` (repositories). A module calls another module's service, never its repository.
+
+### Frontend folders
+
+```
+src/
+  api/         axios client, typed calls
+  auth/        session, route guards
+  features/    report, issue, map, worker, admin, notifications
+  components/  shared UI
+  routes.tsx
+```
+
+### Authentication
+
+- Access token: JWT, 15 minutes, kept in memory by the frontend.
+- Refresh token: random value in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie; only its hash is stored. It rotates on each use, and reuse of an old one revokes that user's sessions.
+- Passwords: BCrypt through Spring's `DelegatingPasswordEncoder`.
+
+### Submission sequence
+
+```mermaid
+sequenceDiagram
+  actor C as Citizen
+  participant UI as React
+  participant API as Report API
+  participant DB as PostgreSQL
+  C->>UI: Choose category, photo, location
+  UI->>API: GET nearby issues
+  API->>DB: ST_DWithin on open issues
+  API-->>UI: Candidates with distance
+  C->>UI: Same issue, or different
+  UI->>API: POST report with Idempotency-Key
+  API->>DB: Lock category, then recheck nearby
+  alt Joined an issue
+    API->>DB: Insert report on that issue
+  else New issue
+    API->>DB: Insert issue and report
+  end
+  API->>DB: Update priority, history, notifications
+  API-->>UI: 201 with issue id
+```
+
+## 7. Database
+
+```mermaid
+erDiagram
+  DEPARTMENT ||--o{ APP_USER : employs
+  DEPARTMENT ||--o{ CATEGORY : handles
+  CATEGORY ||--o{ CIVIC_ISSUE : classifies
+  DEPARTMENT ||--o{ CIVIC_ISSUE : owns
+  CIVIC_ISSUE ||--|{ REPORT : "described by"
+  APP_USER ||--o{ REPORT : submits
+  CIVIC_ISSUE ||--o{ ASSIGNMENT : has
+  APP_USER ||--o{ ASSIGNMENT : performs
+  CIVIC_ISSUE ||--o{ STATUS_HISTORY : logs
+  CIVIC_ISSUE ||--o{ VERIFICATION : receives
+  CIVIC_ISSUE ||--o{ ESCALATION : raises
+  CIVIC_ISSUE ||--o{ IMAGE : shows
+  APP_USER ||--o{ NOTIFICATION : receives
+  APP_USER ||--o{ REFRESH_TOKEN : holds
+```
+
+An issue is a physical problem; a report is one person's account of it. A new problem creates one issue and one report. Joining adds a report to an existing issue. Merging moves reports to the surviving issue and points the other one at it through `merged_into_id`.
+
+This is the starting point for migration `V1`:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+CREATE TABLE department (
+  id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name  text NOT NULL UNIQUE
+);
+
+CREATE TABLE app_user (
+  id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  email          text NOT NULL,
+  password_hash  text NOT NULL,
+  full_name      text NOT NULL,
+  role           text NOT NULL CHECK (role IN ('CITIZEN','WORKER','DEPT_ADMIN','SUPER_ADMIN')),
+  department_id  bigint REFERENCES department(id),
+  available      boolean NOT NULL DEFAULT true,
+  enabled        boolean NOT NULL DEFAULT true,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  CHECK ((role IN ('WORKER','DEPT_ADMIN')) = (department_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX ux_user_email ON app_user (lower(email));
+
+CREATE TABLE refresh_token (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id     bigint NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  token_hash  text NOT NULL UNIQUE,
+  expires_at  timestamptz NOT NULL,
+  revoked_at  timestamptz
+);
+CREATE INDEX ix_refresh_user ON refresh_token (user_id);
+
+CREATE TABLE category (
+  id                  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name                text NOT NULL UNIQUE,
+  department_id       bigint NOT NULL REFERENCES department(id),
+  duplicate_radius_m  int NOT NULL CHECK (duplicate_radius_m BETWEEN 5 AND 500),
+  sla_hours           int NOT NULL CHECK (sla_hours > 0),
+  safety_weight       numeric(3,2) NOT NULL CHECK (safety_weight BETWEEN 0 AND 1)
+);
+
+CREATE TABLE civic_issue (
+  id                  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  category_id         bigint NOT NULL REFERENCES category(id),
+  department_id       bigint NOT NULL REFERENCES department(id),
+  location            geography(Point,4326) NOT NULL,
+  status              text NOT NULL DEFAULT 'REPORTED'
+    CHECK (status IN ('REPORTED','UNDER_REVIEW','ASSIGNED','IN_PROGRESS','RESOLVED','CLOSED','REJECTED')),
+  closure_reason      text CHECK (closure_reason IN ('CITIZEN_VERIFIED','UNVERIFIED','MERGED')),
+  severity            smallint NOT NULL DEFAULT 2 CHECK (severity BETWEEN 1 AND 4),
+  priority_score      numeric(5,2) NOT NULL DEFAULT 0,
+  priority_breakdown  jsonb NOT NULL DEFAULT '{}',
+  resolution_round    int NOT NULL DEFAULT 0,
+  reopen_count        int NOT NULL DEFAULT 0,
+  merged_into_id      bigint REFERENCES civic_issue(id),
+  due_at              timestamptz NOT NULL,
+  resolved_at         timestamptz,
+  closed_at           timestamptz,
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  version             bigint NOT NULL DEFAULT 0,
+  CHECK ((status = 'CLOSED') = (closure_reason IS NOT NULL)),
+  CHECK ((closure_reason IS NOT DISTINCT FROM 'MERGED') = (merged_into_id IS NOT NULL)),
+  CHECK (merged_into_id IS DISTINCT FROM id)
+);
+CREATE INDEX ix_issue_location ON civic_issue USING gist (location);
+CREATE INDEX ix_issue_queue ON civic_issue (department_id, status, priority_score DESC);
+CREATE INDEX ix_issue_due ON civic_issue (due_at)
+  WHERE status IN ('REPORTED','UNDER_REVIEW','ASSIGNED','IN_PROGRESS');
+
+CREATE TABLE report (
+  id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  issue_id         bigint NOT NULL REFERENCES civic_issue(id),
+  reporter_id      bigint NOT NULL REFERENCES app_user(id),
+  description      text NOT NULL CHECK (char_length(description) BETWEEN 10 AND 2000),
+  location         geography(Point,4326) NOT NULL,
+  gps_accuracy_m   real,
+  idempotency_key  uuid NOT NULL,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (reporter_id, idempotency_key)
+);
+CREATE INDEX ix_report_issue ON report (issue_id);
+
+CREATE TABLE assignment (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  issue_id     bigint NOT NULL REFERENCES civic_issue(id),
+  worker_id    bigint NOT NULL REFERENCES app_user(id),
+  assigned_by  bigint NOT NULL REFERENCES app_user(id),
+  assigned_at  timestamptz NOT NULL DEFAULT now(),
+  ended_at     timestamptz
+);
+CREATE UNIQUE INDEX ux_one_active_assignment ON assignment (issue_id) WHERE ended_at IS NULL;
+CREATE INDEX ix_assignment_worker ON assignment (worker_id) WHERE ended_at IS NULL;
+
+CREATE TABLE image (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  issue_id     bigint NOT NULL REFERENCES civic_issue(id),
+  report_id    bigint REFERENCES report(id),
+  uploaded_by  bigint NOT NULL REFERENCES app_user(id),
+  kind         text NOT NULL CHECK (kind IN ('REPORT','BEFORE','AFTER','DISPUTE')),
+  storage_key  text NOT NULL UNIQUE,
+  is_public    boolean NOT NULL DEFAULT false,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_image_issue ON image (issue_id);
+
+CREATE TABLE status_history (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  issue_id     bigint NOT NULL REFERENCES civic_issue(id),
+  from_status  text,
+  to_status    text NOT NULL,
+  actor_id     bigint REFERENCES app_user(id),
+  note         text,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_history_issue ON status_history (issue_id, created_at);
+
+CREATE TABLE verification (
+  id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  issue_id          bigint NOT NULL REFERENCES civic_issue(id),
+  citizen_id        bigint NOT NULL REFERENCES app_user(id),
+  resolution_round  int NOT NULL,
+  confirmed         boolean NOT NULL,
+  comment           text,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (issue_id, citizen_id, resolution_round)
+);
+
+CREATE TABLE escalation (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  issue_id    bigint NOT NULL REFERENCES civic_issue(id),
+  round       int NOT NULL,
+  level       smallint NOT NULL CHECK (level IN (1,2)),
+  reason      text NOT NULL CHECK (reason IN ('OVERDUE','REOPENED')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (issue_id, round, level, reason)
+);
+
+CREATE TABLE notification (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id     bigint NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  issue_id    bigint REFERENCES civic_issue(id),
+  type        text NOT NULL,
+  message     text NOT NULL,
+  read_at     timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_notification_user ON notification (user_id, created_at DESC);
+```
+
+A `role` column replaces a roles table because the four roles are fixed and each user has one. Status changes need no separate audit table: `status_history` is append-only. Null `actor_id` means the system acted.
+
+**Transaction boundaries.** Each of these is one transaction, including its history row and in-app notifications: submit report, merge, assign, change status, verify. Image files are written before the transaction; a daily job removes files that no row refers to.
+
+## 8. API
+
+Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `size` (maximum 100) and `sort`.
+
+| Method and path | Who | Purpose |
+|---|---|---|
+| POST /auth/register, /auth/login | public | Create citizen; start session |
+| POST /auth/refresh, /auth/logout | cookie | Rotate or revoke session |
+| GET /categories | public | List categories |
+| GET /issues/nearby?lat&lng&categoryId | signed in | Duplicate candidates |
+| POST /reports | signed in | Multipart. Optional `joinIssueId`; needs `Idempotency-Key` |
+| GET /reports/mine | signed in | Own reports with issue status |
+| GET /public/issues?bbox&category&status | public | Map data, no identities |
+| GET /issues/{id} | signed in | Details; fields depend on role |
+| GET /issues/{id}/timeline | signed in | Status history |
+| GET /issues?status&departmentId | admin | Work queue |
+| POST /issues/{id}/review | dept admin | Accept, set severity, approve photos |
+| POST /issues/{id}/reject | dept admin | Reason required |
+| POST /issues/{id}/merge | dept admin | Body: `targetIssueId` |
+| POST /issues/{id}/assign | dept admin | Body: `workerId`; also reassigns |
+| POST /issues/{id}/transfer | dept admin | Body: `departmentId` |
+| GET /worker/tasks | worker | Active assignments |
+| POST /issues/{id}/start | assigned worker | Begin work |
+| POST /issues/{id}/resolve | assigned worker | After-photo required |
+| POST /issues/{id}/verification | reporter | Confirm, or dispute with photo |
+| GET /notifications, POST /notifications/{id}/read | signed in | Notification centre |
+| GET /analytics/summary | admin | Dashboard numbers |
+| GET, POST, PATCH /admin/users, /admin/departments, /admin/categories | see section 5 | Administration |
+
+Actions are named endpoints rather than `PATCH status`, so each has its own permission check and required fields.
+
+## 9. Issue lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> REPORTED
+  REPORTED --> UNDER_REVIEW: admin opens
+  UNDER_REVIEW --> ASSIGNED: worker assigned
+  UNDER_REVIEW --> REJECTED: reason given
+  ASSIGNED --> IN_PROGRESS: worker starts
+  ASSIGNED --> UNDER_REVIEW: transferred
+  IN_PROGRESS --> RESOLVED: after photo
+  RESOLVED --> CLOSED: confirmed or window ends
+  RESOLVED --> UNDER_REVIEW: disputed
+  REJECTED --> UNDER_REVIEW: admin reconsiders
+  CLOSED --> [*]
+```
+
+- **Verified and Reopened are events, not resting states.** The spec listed them as statuses, but nothing waits in either one. The timeline still shows both, using `closure_reason` and `reopen_count`.
+- **Confirm:** when more than half of distinct reporters confirm the current round, close as `CITIZEN_VERIFIED`.
+- **Dispute:** any reporter can dispute with a photo and reopen the issue immediately. The round's votes stay on record, and `due_at` is reset.
+- **Repeat failure:** from the second reopening, also escalate to the super admin.
+- **Silence:** after 7 days close as `UNVERIFIED`.
+- **Merge:** allowed before `RESOLVED`, for both issues, and only within one category. The absorbed issue becomes `CLOSED` with reason `MERGED`, and its active assignment ends. This is the one direct path to `CLOSED` not shown above.
+- **Recurrence:** a closed issue never reopens. A new report at the same place creates a new issue, which is what makes recurring problems visible.
+- **Overdue:** past `due_at`, escalate to the department admin; at twice the SLA, to the super admin.
+
+### Priority score (0 to 100)
+
+| Signal | Weight | Value from 0 to 1 |
+|---|---|---|
+| Severity | 35 | (severity - 1) / 3 |
+| Safety | 25 | category `safety_weight` |
+| Distinct reporters | 20 | min(1, ln(n) / ln(20)) |
+| Age against SLA | 20 | min(1, age / SLA) |
+
+The logarithm means the tenth reporter adds less than the second, which limits brigading. Location importance is left out of the MVP because it needs a list of schools and hospitals; add it from OpenStreetMap data later and rebalance.
+
+*Example:* severity 3, safety 0.8, 5 reporters, halfway to its SLA gives 23.3 + 20.0 + 10.7 + 10.0 = **64.1**.
+
+These weights are starting guesses. To calibrate, ask the pilot's admins to rank about 30 real issues by hand, compare their order with the score's using Spearman correlation, then adjust the weights and keep some issues aside to check the result. Scores are recalculated on change and hourly, because age moves on its own.
+
+## 10. Technical challenges
+
+| Challenge | Approach |
+|---|---|
+| Two people report the same new pothole at once, and both checks find nothing | `pg_advisory_xact_lock` on the category, then recheck inside the transaction. If a new candidate has appeared, return 409 with candidates and let the citizen choose. A client that has already seen those candidates sends their ids to continue. |
+| Double tap or network retry | Unique `(reporter_id, idempotency_key)`; return the original result. |
+| Two admins act on one issue | Optimistic locking with `version`; the loser gets 409. Unique active-assignment index as a backstop. |
+| Phone GPS is inaccurate | Store accuracy, let the user move the pin, and suggest duplicates instead of merging automatically. |
+| Radius differs by problem | Per-category `duplicate_radius_m`: start near 20 m for potholes and 50 m for garbage, then tune. |
+| Fake resolution photos | Require a new photo taken on site and flag a location far from the issue. This discourages cheating but cannot prove work, since location can be faked. Citizen verification is the real check. |
+| Unsafe uploads | Check file signature, cap size and pixel count, re-encode to JPEG (which drops metadata), use random names, and serve with `nosniff`. |
+| Faces and number plates in photos | Photos stay private until an admin approves them. |
+| Scheduled jobs run twice with two instances | Unique keys make escalation repeatable; claim rows with `FOR UPDATE SKIP LOCKED`. |
+| Spam reports | Limit submissions per user and logins per IP and account; show rejection rate to admins. |
+
+The category lock serialises new submissions in one category. That is fine for a pilot. If it shows up in measurements, lock geographic cells instead.
+
+## 11. Milestones
+
+Eight milestones, worked through in order. Each one ships a usable slice **with its UI**; leaving the frontend until the last milestone, as the spec did, hides design mistakes until late.
+
+1. **Scaffold, Docker Compose, V1 migration, CI, authentication.** Done when: register and log in from the UI; CI is green.
+2. **Report submission, images, My Reports.** Done when: a phone can submit a photo report.
+3. **Map, nearby search, join, idempotency, locking.** Done when: the concurrent-submission test passes.
+4. **Review, reject, merge, assign.** Done when: an admin can process a queue.
+5. **Worker flow, resolve, verification, reopening.** Done when: full lifecycle works end to end.
+6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action.
+7. **Dashboard, public map, load test.** Done when: Section 4 targets are measured and written down.
+8. **Deploy, backup and restore, pilot.** Done when: ten real people have used it.
+
+If scope has to shrink, cut in this order: dashboard charts, transfer, priority breakdown UI. Never cut verification or the concurrency tests; they are the point of the project.
+
+## 12. MVP and later
+
+**MVP:** everything in section 4.
+
+**Later, each with a trigger:**
+
+| Feature | Add when |
+|---|---|
+| Text similarity ranking (`pg_trgm`) | Nearby lists are too long to scan |
+| Hotspot clustering (`ST_ClusterDBSCAN`) | There are a few hundred real issues |
+| Email notifications | Pilot users miss in-app ones |
+| Photo classification | There are enough labelled pilot photos to beat asking the user |
+| Redis, WebSockets | See section 6 |
+| Predicting recurrence | There is at least a year of data |
+| Municipal integration | An authority agrees; look at the Open311 standard first |
+
+## 13. Open questions
+
+1. Where is the pilot, and who will act as administrator?
+2. Is the 7-day verification window right for that place?
+3. Should workers be allowed to decline an assignment?
+
+None of these blocks milestones 1 to 3.
