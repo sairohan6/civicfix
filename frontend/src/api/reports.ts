@@ -24,6 +24,46 @@ export interface Page<T> {
   totalPages: number
 }
 
-export async function getMyReports(signal?: AbortSignal): Promise<Page<MyReport>> {
-  return (await api.get<Page<MyReport>>('/reports/mine', { signal })).data
+export interface Category {
+  id: number
+  name: string
+}
+
+export interface Place {
+  latitude: number
+  longitude: number
+  /** Null when a person placed the pin, because then there is no GPS reading to describe. */
+  accuracyM: number | null
+}
+
+export interface NewReport {
+  categoryId: string
+  description: string
+  place: Place
+  photos: File[]
+}
+
+export async function getCategories(signal?: AbortSignal): Promise<Category[]> {
+  return (await api.get<Category[]>('/categories', { signal })).data
+}
+
+export async function getMyReports(page: number, signal?: AbortSignal): Promise<Page<MyReport>> {
+  return (await api.get<Page<MyReport>>('/reports/mine', { params: { page, size: 10 }, signal })).data
+}
+
+/** Photos need the access token, which an <img> tag cannot send. */
+export async function getPhoto(id: number, signal?: AbortSignal): Promise<Blob> {
+  return (await api.get<Blob>(`/images/${id}`, { responseType: 'blob', signal })).data
+}
+
+/** Sending the same key again returns the first result, so a retry never creates a second report. */
+export async function submitReport(report: NewReport, idempotencyKey: string): Promise<void> {
+  const form = new FormData()
+  form.set('categoryId', report.categoryId)
+  form.set('description', report.description)
+  form.set('latitude', String(report.place.latitude))
+  form.set('longitude', String(report.place.longitude))
+  if (report.place.accuracyM !== null) form.set('gpsAccuracyM', String(report.place.accuracyM))
+  for (const photo of report.photos) form.append('photos', photo)
+  await api.post('/reports', form, { headers: { 'Idempotency-Key': idempotencyKey } })
 }
