@@ -123,3 +123,19 @@ test('home offers a retry when reports fail to load', async () => {
   await userEvent.setup().click(retry)
   expect(await screen.findByRole('heading', { name: 'You have not reported anything yet' })).toBeInTheDocument()
 })
+
+test('older reports load on request', async () => {
+  const report = { issueId: 1, category: 'Water leak', status: 'REPORTED', closureReason: null, createdAt: '2026-12-30T10:00:00Z', photoIds: [] }
+  fakeServer({
+    '/refresh': signedIn,
+    '/reports/mine': (config) => {
+      const page = (config.params as { page: number }).page
+      return { status: 200, data: { items: [{ ...report, id: page + 1, description: `From page ${page}` }], page, size: 10, totalItems: 2, totalPages: 2 } }
+    },
+  })
+  open('/')
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Show older reports' }))
+  expect(await screen.findByText('From page 1')).toBeInTheDocument()
+  expect(screen.getByText('From page 0')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Show older reports' })).not.toBeInTheDocument()
+})

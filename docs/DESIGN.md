@@ -447,8 +447,8 @@ The category lock serialises new submissions in one category. That is fine for a
 Eight milestones, worked through in order. Each one ships a usable slice **with its UI**; leaving the frontend until the last milestone, as the spec did, hides design mistakes until late.
 
 1. **Scaffold, Docker Compose, V1 migration, CI, authentication.** Done when: register and log in from the UI; CI is green.
-2. **Report submission, images, My Reports.** Done when: a phone can submit a photo report.
-3. **Map, nearby search, join, idempotency, locking.** Done when: the concurrent-submission test passes.
+2. **Report submission with a pin picker, images, My Reports.** Done when: a phone can submit a photo report, also when GPS is blocked.
+3. **Issue map, nearby search, join, idempotency, locking.** Done when: the concurrent-submission test passes.
 4. **Review, reject, merge, assign.** Done when: an admin can process a queue.
 5. **Worker flow, resolve, verification, reopening.** Done when: full lifecycle works end to end.
 6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action.
