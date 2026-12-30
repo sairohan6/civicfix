@@ -48,6 +48,8 @@ Words used often:
 
 **Example.** A pothole 15 m from your pin is suggested, because the pothole limit is 20 m. One 25 m away is not. For garbage the limit is 50 m.
 
+People also file one problem under different categories: is it a "blocked drain" or a "water leak"? So we show issues of other categories within 15 m too, in a separate box that never stops you from sending.
+
 **Read.** `backend/src/main/java/com/civicfix/issue/data/CivicIssueRepository.java`, method `findOpenNear`.
 
 **Interview questions**
