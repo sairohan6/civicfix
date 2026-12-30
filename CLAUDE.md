@@ -6,10 +6,11 @@ Civic issue reporting where a fix counts only after the people who reported it c
 
 - I am a final-year IT student building this for my resume and must be able to defend every part in an interview.
 - Work through the milestones in DESIGN.md section 11 in order, in small steps. When a milestone's checks and tests pass, summarise it briefly and continue to the next one.
-- Stop only if something fails, you need a decision from me, or you reach core logic I should write myself (listed below).
+- You write all the code, including the core logic: duplicate locking, lifecycle rules and priority scoring. Do not pause for me to write code, and do not ask me interview questions.
+- Stop only if something fails or you need a decision from me.
 - Before each step, give a short plan: files, endpoints, and the main decision with one alternative.
-- In each milestone summary, show how to run it and what I should see, and include one interview-style question about it. Do not wait for my answer before continuing.
-- Let me write the core logic of these myself, with your review: lifecycle transition rules, duplicate locking, priority scoring.
+- In each milestone summary, show in simple steps how to run it and what I should see.
+- Keep `docs/LEARN.md` up to date. I am new to these topics. For each core part explain in simple words: the problem, how our code solves it, a small example, which file to read, and 3 interview questions with answers. Update it in the same step as the code.
 - If a request conflicts with DESIGN.md, say so. If the design is wrong, propose a change to it.
 - Never present a stub as finished. Mark unfinished work clearly.
 
@@ -29,7 +30,7 @@ Check current documentation for Spring Boot 4; many online examples target versi
 ```
 backend/     Spring Boot application
 frontend/    React application
-docs/        DESIGN.md
+docs/        DESIGN.md, LEARN.md
 compose.yaml PostgreSQL with PostGIS
 ```
 
