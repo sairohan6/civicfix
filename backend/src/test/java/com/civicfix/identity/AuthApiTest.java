@@ -1,0 +1,285 @@
+package com.civicfix.identity;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import com.civicfix.IntegrationTest;
+import com.civicfix.MutableClock;
+import com.jayway.jsonpath.JsonPath;
+import jakarta.servlet.http.Cookie;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@IntegrationTest
+class AuthApiTest {
+
+    private static final String COOKIE = "civicfix_refresh";
+    private static final String PASSWORD = "correct horse";
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    MutableClock clock;
+
+    private final String email = "user-" + UUID.randomUUID() + "@example.com";
+
+    @AfterEach
+    void resetClock() {
+        clock.reset();
+    }
+
+    @Test
+    void registrationCreatesACitizenEvenIfTheClientAsksForMore() throws Exception {
+        var response = postJson("/register", """
+                {"email":"%s","password":"%s","fullName":"Asha","role":"SUPER_ADMIN"}
+                """.formatted(email, PASSWORD));
+
+        assertThat(response.getStatus()).isEqualTo(201);
+        assertThat(this.<String>json(response, "$.role")).isEqualTo("CITIZEN");
+        assertThat(response.getContentAsString()).doesNotContain("assword");
+    }
+
+    @Test
+    void storesOnlyHashes() throws Exception {
+        register(email);
+        String raw = login().getCookie(COOKIE).getValue();
+
+        assertThat(jdbc.sql("select password_hash from app_user where email = ?").param(email)
+                .query(String.class).single()).startsWith("{bcrypt}");
+        assertThat(jdbc.sql("select token_hash from refresh_token").query(String.class).list())
+                .isNotEmpty().doesNotContain(raw);
+    }
+
+    @Test
+    void emailIsUniqueIgnoringCase() throws Exception {
+        assertThat(register(email).getStatus()).isEqualTo(201);
+        assertThat(register(email.toUpperCase()).getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    void simultaneousRegistrationsCreateOneAccount() throws Exception {
+        List<Integer> statuses = together(8, () -> register(email).getStatus());
+
+        assertThat(statuses).containsOnly(201, 409).containsOnlyOnce(201);
+    }
+
+    @Test
+    void invalidFieldsAreReportedByName() throws Exception {
+        var response = postJson("/register", """
+                {"email":"nope","password":"short","fullName":" "}
+                """);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getContentType()).startsWith("application/problem+json");
+        assertThat(this.<java.util.Map<String, String>>json(response, "$.errors"))
+                .containsOnlyKeys("email", "password", "fullName");
+    }
+
+    @Test
+    void passwordBeyondTheBcryptLimitIsRejectedByBytesNotCharacters() throws Exception {
+        String thirtyCharsNinetyBytes = "\u20b9".repeat(30);
+        var response = postJson("/register", """
+                {"email":"%s","password":"%s","fullName":"Asha"}
+                """.formatted(email, thirtyCharsNinetyBytes));
+
+        assertThat(response.getStatus()).isEqualTo(400);
+    }
+
+    @Test
+    void loginReturnsATokenAndALockedDownCookie() throws Exception {
+        register(email);
+        var response = login();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(this.<String>json(response, "$.user.email")).isEqualTo(email);
+        assertThat(this.<Integer>json(response, "$.expiresInSeconds")).isEqualTo(900);
+        assertThat(response.getHeader("Set-Cookie"))
+                .contains("HttpOnly", "Secure", "SameSite=Strict", "Path=/api/v1/auth");
+    }
+
+    @Test
+    void wrongPasswordUnknownEmailAndDisabledAccountLookTheSame() throws Exception {
+        register(email);
+        var wrong = login(email, "not the password");
+        var unknown = login("missing-" + email, PASSWORD);
+        jdbc.sql("update app_user set enabled = false where email = ?").param(email).update();
+        var disabled = login(email, PASSWORD);
+
+        assertThat(List.of(wrong.getStatus(), unknown.getStatus(), disabled.getStatus())).containsOnly(401);
+        assertThat(wrong.getContentAsString())
+                .isEqualTo(unknown.getContentAsString())
+                .isEqualTo(disabled.getContentAsString());
+    }
+
+    @Test
+    void repeatedFailuresAreLimited() throws Exception {
+        register(email);
+        for (int i = 0; i < 5; i++) {
+            assertThat(login(email, "wrong password").getStatus()).isEqualTo(401);
+        }
+        var blocked = login(email, PASSWORD);
+
+        assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getHeader("Retry-After")).isNotNull();
+    }
+
+    @Test
+    void refreshRotatesTheToken() throws Exception {
+        register(email);
+        Cookie first = login().getCookie(COOKIE);
+        var refreshed = refresh(first);
+
+        assertThat(refreshed.getStatus()).isEqualTo(200);
+        assertThat(refreshed.getCookie(COOKIE).getValue()).isNotEqualTo(first.getValue());
+        assertThat(refresh(refreshed.getCookie(COOKIE)).getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void reusingAnOldRefreshTokenEndsEverySession() throws Exception {
+        register(email);
+        Cookie otherDevice = login().getCookie(COOKIE);
+        Cookie stolen = login().getCookie(COOKIE);
+        Cookie current = refresh(stolen).getCookie(COOKIE);
+
+        assertThat(refresh(stolen).getStatus()).isEqualTo(401);
+        assertThat(refresh(current).getStatus()).isEqualTo(401);
+        assertThat(refresh(otherDevice).getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void simultaneousRefreshesWithOneTokenSucceedAtMostOnce() throws Exception {
+        register(email);
+        Cookie token = login().getCookie(COOKIE);
+
+        List<Integer> statuses = together(8, () -> refresh(token).getStatus());
+
+        assertThat(statuses).containsOnly(200, 401).containsOnlyOnce(200);
+    }
+
+    @Test
+    void refreshFailsWhenMissingUnknownExpiredOrDisabled() throws Exception {
+        assertThat(perform(post("/api/v1/auth/refresh")).getStatus()).isEqualTo(401);
+        assertThat(refresh(new Cookie(COOKIE, "made-up")).getStatus()).isEqualTo(401);
+
+        register(email);
+        Cookie token = login().getCookie(COOKIE);
+        jdbc.sql("update app_user set enabled = false where email = ?").param(email).update();
+        assertThat(refresh(token).getStatus()).isEqualTo(401);
+
+        jdbc.sql("update app_user set enabled = true where email = ?").param(email).update();
+        Cookie old = login().getCookie(COOKIE);
+        clock.advance(Duration.ofDays(15));
+        assertThat(refresh(old).getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void logoutRevokesTheSessionAndClearsTheCookie() throws Exception {
+        register(email);
+        Cookie token = login().getCookie(COOKIE);
+        var response = perform(post("/api/v1/auth/logout").cookie(token));
+
+        assertThat(response.getStatus()).isEqualTo(204);
+        assertThat(response.getCookie(COOKIE).getMaxAge()).isZero();
+        assertThat(refresh(token).getStatus()).isEqualTo(401);
+        assertThat(perform(post("/api/v1/auth/logout")).getStatus()).isEqualTo(204);
+    }
+
+    @Test
+    void everythingElseNeedsAValidUnexpiredToken() throws Exception {
+        register(email);
+        String token = json(login(), "$.accessToken");
+
+        var anonymous = perform(get("/api/v1/nothing-here"));
+        assertThat(anonymous.getStatus()).isEqualTo(401);
+        assertThat(anonymous.getContentType()).startsWith("application/problem+json");
+        assertThat(getWith(token).getStatus()).isEqualTo(404);
+        // Change the first character of the signature; the last one can carry unused bits.
+        int signature = token.lastIndexOf('.') + 1;
+        char swapped = token.charAt(signature) == 'A' ? 'B' : 'A';
+        assertThat(getWith(token.substring(0, signature) + swapped + token.substring(signature + 1)).getStatus())
+                .isEqualTo(401);
+
+        clock.advance(Duration.ofMinutes(17)); // 15 minutes plus the decoder's 60 s clock-skew allowance
+        assertThat(getWith(token).getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void healthIsPublic() throws Exception {
+        assertThat(perform(get("/actuator/health")).getStatus()).isEqualTo(200);
+    }
+
+    private MockHttpServletResponse register(String address) throws Exception {
+        return postJson("/register", """
+                {"email":"%s","password":"%s","fullName":"Asha"}
+                """.formatted(address, PASSWORD));
+    }
+
+    private MockHttpServletResponse login() throws Exception {
+        return login(email, PASSWORD);
+    }
+
+    private MockHttpServletResponse login(String address, String password) throws Exception {
+        return postJson("/login", """
+                {"email":"%s","password":"%s"}
+                """.formatted(address, password));
+    }
+
+    private MockHttpServletResponse refresh(Cookie cookie) throws Exception {
+        return perform(post("/api/v1/auth/refresh").cookie(cookie));
+    }
+
+    private MockHttpServletResponse getWith(String token) throws Exception {
+        return perform(get("/api/v1/nothing-here").header("Authorization", "Bearer " + token));
+    }
+
+    private MockHttpServletResponse postJson(String path, String body) throws Exception {
+        return perform(post("/api/v1/auth" + path).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private MockHttpServletResponse perform(MockHttpServletRequestBuilder request) throws Exception {
+        // Every test gets its own address, so one test's failed logins never throttle another.
+        String ip = "test-" + email;
+        return mvc.perform(request.with(r -> {
+            r.setRemoteAddr(ip);
+            return r;
+        })).andReturn().getResponse();
+    }
+
+    private <T> T json(MockHttpServletResponse response, String path) throws Exception {
+        return JsonPath.read(response.getContentAsString(), path);
+    }
+
+    /** Runs the same call on several threads, released at the same moment. */
+    private static <T> List<T> together(int threads, Callable<T> call) throws Exception {
+        CyclicBarrier barrier = new CyclicBarrier(threads);
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            var futures = java.util.stream.Stream.generate(() -> pool.submit(() -> {
+                barrier.await();
+                return call.call();
+            })).limit(threads).toList();
+            List<T> results = new java.util.ArrayList<>();
+            for (var future : futures) {
+                results.add(future.get());
+            }
+            return results;
+        }
+    }
+}
