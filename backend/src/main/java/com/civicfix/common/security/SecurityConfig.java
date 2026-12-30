@@ -40,7 +40,7 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/register", "/api/v1/auth/login",
                                 "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/categories").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/categories", "/api/v1/public/issues").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .jwt(j -> j.jwtAuthenticationConverter(roleConverter()))
