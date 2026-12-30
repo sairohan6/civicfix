@@ -362,10 +362,10 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | POST /auth/refresh, /auth/logout | cookie | Rotate or revoke session |
 | GET /categories | public | List categories |
 | GET /issues/nearby?lat&lng&categoryId | signed in | Duplicate candidates |
-| POST /reports | signed in | Multipart. Optional `joinIssueId`; needs `Idempotency-Key` |
+| POST /reports | signed in | Multipart. Optional `joinIssueId`, or `seenIssueIds` for nearby issues that are different; needs `Idempotency-Key`. 409 with `candidates` if an unseen issue is nearby |
 | GET /reports/mine | signed in | Own reports with issue status |
 | GET /images/{id} | uploader | One private photo. Department admins and assigned workers gain access with their milestones |
-| GET /public/issues?bbox&category&status | public | Map data, no identities |
+| GET /public/issues?bbox&category&status | public | Map data: no identities, descriptions or photos, and points rounded to about 11 m. Rejected and merged issues are hidden |
 | GET /issues/{id} | signed in | Details; fields depend on role |
 | GET /issues/{id}/timeline | signed in | Status history |
 | GET /issues?status&departmentId | admin | Work queue |
@@ -406,6 +406,7 @@ stateDiagram-v2
 - **Dispute:** any reporter can dispute with a photo and reopen the issue immediately. The round's votes stay on record, and `due_at` is reset.
 - **Repeat failure:** from the second reopening, also escalate to the super admin.
 - **Silence:** after 7 days close as `UNVERIFIED`.
+- **Nearby and joining:** an issue is suggested, and can be joined, while it is `REPORTED`, `UNDER_REVIEW`, `ASSIGNED` or `IN_PROGRESS`, within its category's radius, and once per person. Reporters vote on the fix, so the server checks this again when someone joins.
 - **Merge:** allowed before `RESOLVED`, for both issues, and only within one category. The absorbed issue becomes `CLOSED` with reason `MERGED`, and its active assignment ends. This is the one direct path to `CLOSED` not shown above.
 - **Recurrence:** a closed issue never reopens. A new report at the same place creates a new issue, which is what makes recurring problems visible.
 - **Overdue:** past `due_at`, escalate to the department admin; at twice the SLA, to the super admin.
@@ -440,6 +441,8 @@ These weights are starting guesses. To calibrate, ask the pilot's admins to rank
 | Scheduled jobs run twice with two instances | Unique keys make escalation repeatable; claim rows with `FOR UPDATE SKIP LOCKED`. |
 | Spam reports | Limit submissions per user and logins per IP and account; show rejection rate to admins. |
 
+**Not finished:** the first row above is designed but not built. `DuplicateGuard.check` is still an empty TODO, so two people who report the same new problem at the same moment can each open an issue. Nearby suggestions and joining work, but they do not close that gap.
+
 The category lock serialises new submissions in one category. That is fine for a pilot. If it shows up in measurements, lock geographic cells instead.
 
 ## 11. Milestones
@@ -454,6 +457,14 @@ Eight milestones, worked through in order. Each one ships a usable slice **with 
 6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action.
 7. **Dashboard, public map, load test.** Done when: Section 4 targets are measured and written down.
 8. **Deploy, backup and restore, pilot.** Done when: ten real people have used it.
+
+**Milestone 3 is not complete.** The map, nearby search, joining and idempotency work. Protection against simultaneous duplicates is not finished (section 10), so its "Done when" check is not met.
+
+### Next up
+
+1. Write `DuplicateGuard.check` and make its tests pass.
+2. The same problem under different categories: show issues from other categories within 15 m as a non-blocking group, and let admins merge across categories in milestone 4. This will replace the "only within one category" merge rule in section 9.
+3. A new report near an issue awaiting confirmation (`RESOLVED`): keep it separate for now. In milestone 5, show it to the admin as a sign that the fix may have failed.
 
 If scope has to shrink, cut in this order: dashboard charts, transfer, priority breakdown UI. Never cut verification or the concurrency tests; they are the point of the project.
 
