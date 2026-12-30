@@ -1,10 +1,16 @@
 import type { ButtonHTMLAttributes } from 'react'
+import { Link, type LinkProps } from 'react-router'
+import { buttonStyles, type ButtonVariant } from './buttonStyles'
 
-export function Button(props: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <button
-      {...props}
-      className="w-full rounded-md bg-teal-700 px-4 py-2.5 font-medium text-white hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-60"
-    />
-  )
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant
+}
+
+export function Button({ variant = 'primary', type = 'button', className, ...rest }: ButtonProps) {
+  return <button type={type} className={buttonStyles(variant, className)} {...rest} />
+}
+
+/** Looks like a button but goes to a page, so it stays a real link. */
+export function ButtonLink({ variant = 'primary', className, ...rest }: LinkProps & { variant?: ButtonVariant; className?: string }) {
+  return <Link className={buttonStyles(variant, className)} {...rest} />
 }
