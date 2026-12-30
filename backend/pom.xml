@@ -49,6 +49,16 @@
 			<groupId>org.flywaydb</groupId>
 			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
+		<dependency>
+			<groupId>org.hibernate.orm</groupId>
+			<artifactId>hibernate-spatial</artifactId>
+		</dependency>
+		<dependency>
+			<!-- Reads the EXIF rotation, which would be lost when photos are re-encoded. -->
+			<groupId>com.drewnoakes</groupId>
+			<artifactId>metadata-extractor</artifactId>
+			<version>2.22.0</version>
+		</dependency>
 
 		<dependency>
 			<groupId>org.postgresql</groupId>

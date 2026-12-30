@@ -11,7 +11,10 @@ import org.springframework.context.annotation.Import;
 /** Whole application against real PostGIS. One shared context, so the container starts once. */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@SpringBootTest(properties = "civicfix.auth.jwt-secret=" + IntegrationTest.JWT_SECRET)
+@SpringBootTest(properties = {
+    "civicfix.auth.jwt-secret=" + IntegrationTest.JWT_SECRET,
+    "civicfix.media.directory=target/test-uploads"
+})
 @AutoConfigureMockMvc
 @Import(TestInfrastructure.class)
 public @interface IntegrationTest {
