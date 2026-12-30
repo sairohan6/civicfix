@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -138,4 +138,34 @@ test('older reports load on request', async () => {
   expect(await screen.findByText('From page 1')).toBeInTheDocument()
   expect(screen.getByText('From page 0')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Show older reports' })).not.toBeInTheDocument()
+})
+
+const mapIssue = { id: 1, category: 'Water leak', status: 'CLOSED', closureReason: 'UNVERIFIED', latitude: 17.4, longitude: 78.5, reportedAt: '2026-12-30T10:00:00Z' }
+
+test('the map is public and lists what its pins show', async () => {
+  const queries: { status?: string; category?: string }[] = []
+  fakeServer({
+    '/refresh': noCookie,
+    '/categories': () => ({ status: 200, data: [{ id: 7, name: 'Water leak' }] }),
+    '/public/issues': (config) => {
+      queries.push(config.params as object)
+      return { status: 200, data: { items: [mapIssue], truncated: false } }
+    },
+  })
+  open('/map')
+  expect(await screen.findByText('Closed, not verified', undefined, { timeout: 5000 })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+  expect(queries[0].status).not.toContain('CLOSED')
+
+  const user = userEvent.setup()
+  await user.selectOptions(screen.getByLabelText('Status'), 'Closed')
+  await user.selectOptions(screen.getByLabelText('Category'), 'Water leak')
+  await waitFor(() => expect(queries.at(-1)).toMatchObject({ status: 'CLOSED', category: '7' }))
+})
+
+test('an empty part of the map says so', async () => {
+  fakeServer({ '/refresh': signedIn, '/public/issues': () => ({ status: 200, data: { items: [], truncated: false } }) })
+  open('/map')
+  expect(await screen.findByRole('heading', { name: 'Nothing to show here' }, { timeout: 5000 })).toBeInTheDocument()
+  expect(screen.getAllByRole('link', { name: 'Home' }).length).toBeGreaterThan(0)
 })

@@ -102,3 +102,20 @@
   height: 44px;
   line-height: 44px;
 }
+
+/* The same for the popup's close button; the margin keeps text clear of it. */
+.leaflet-container .leaflet-popup a.leaflet-popup-close-button {
+  width: 44px;
+  height: 44px;
+  font-size: 1.25rem;
+  line-height: 44px;
+}
+
+.leaflet-container .leaflet-popup-content {
+  margin: 1rem 3rem 1rem 1rem;
+}
+
+/* The map credit must stay readable but should not cover the map on a phone. */
+.leaflet-container .leaflet-control-attribution {
+  font-size: 0.75rem;
+}

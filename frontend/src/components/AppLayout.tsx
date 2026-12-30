@@ -1,10 +1,11 @@
-import { CircleUser, House, Plus, type LucideIcon } from 'lucide-react'
+import { CircleUser, House, Map, Plus, type LucideIcon } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
 import { Logo } from '../brand/Logo'
 import { ButtonLink } from './Button'
 
 const places: { to: string; label: string; icon: LucideIcon }[] = [
   { to: '/', label: 'Home', icon: House },
+  { to: '/map', label: 'Map', icon: Map },
   { to: '/account', label: 'Account', icon: CircleUser },
 ]
 
@@ -37,8 +38,9 @@ export function AppLayout() {
       </main>
 
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
-        <ul className="mx-auto grid h-18 max-w-md grid-cols-3 items-stretch">
+        <ul className="mx-auto grid h-18 max-w-md grid-cols-4 items-stretch">
           <li className="grid"><Tab {...places[0]} /></li>
+          <li className="grid"><Tab {...places[1]} /></li>
           <li className="grid">
             <NavLink to="/report" className="flex flex-col items-center justify-center gap-0.5 text-caption font-semibold text-primary">
               <span className="grid h-9 w-16 place-items-center rounded-full bg-primary text-on-primary">
@@ -47,7 +49,7 @@ export function AppLayout() {
               Report
             </NavLink>
           </li>
-          <li className="grid"><Tab {...places[1]} /></li>
+          <li className="grid"><Tab {...places[2]} /></li>
         </ul>
       </nav>
     </div>

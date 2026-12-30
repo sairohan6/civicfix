@@ -38,6 +38,10 @@ export function LoginPage() {
         New here?{' '}
         <Link to="/register" className="inline-block py-3 font-semibold text-primary underline">Create an account</Link>
       </p>
+      <p className="text-muted">
+        Just looking?{' '}
+        <Link to="/map" className="inline-block py-3 font-semibold text-primary underline">See the public map</Link>
+      </p>
     </AuthLayout>
   )
 }
