@@ -40,6 +40,16 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, e.getMessage()));
     }
 
+    @ExceptionHandler(NotFoundException.class)
+    ProblemDetail notFound(NotFoundException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(InvalidFieldException.class)
+    ProblemDetail invalidField(InvalidFieldException e) {
+        return invalidFields(HttpStatus.BAD_REQUEST, Map.of(e.field(), e.getMessage()));
+    }
+
     /** Reached from the security filter chain, see SecurityConfig. */
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<ProblemDetail> notAuthenticated(AuthenticationException e) {
@@ -64,9 +74,15 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             MethodArgumentNotValidException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         Map<String, String> errors = new LinkedHashMap<>();
         e.getBindingResult().getFieldErrors()
-                .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+                .forEach(error -> errors.putIfAbsent(error.getField(),
+                        // A failed conversion, such as text for a number, has a message full of class names.
+                        error.isBindingFailure() ? "This value is not valid." : error.getDefaultMessage()));
+        return handleExceptionInternal(e, invalidFields(status, errors), headers, status, request);
+    }
+
+    private static ProblemDetail invalidFields(HttpStatusCode status, Map<String, String> errors) {
         ProblemDetail body = ProblemDetail.forStatusAndDetail(status, "Some fields are not valid.");
         body.setProperty("errors", errors);
-        return handleExceptionInternal(e, body, headers, status, request);
+        return body;
     }
 }
