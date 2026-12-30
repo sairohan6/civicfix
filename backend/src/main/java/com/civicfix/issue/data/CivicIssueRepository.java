@@ -1,12 +1,70 @@
 package com.civicfix.issue.data;
 
 import com.civicfix.issue.domain.CivicIssue;
+import com.civicfix.issue.domain.ClosureReason;
+import com.civicfix.issue.domain.IssueStatus;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
+
+    // PostGIS points are longitude first. The status list matches IssueStatus.OPEN; a test checks it.
+    String POINT = "cast(ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326) as geography)";
+    String NEARBY_COLUMNS = "select i.id, c.name as category, i.status, i.created_at, "
+            + "ST_Distance(i.location, " + POINT + ") as distance_m";
+    String NEARBY_CONDITION = " from civic_issue i join category c on c.id = i.category_id"
+            + " where i.category_id = :categoryId"
+            + " and i.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')"
+            + " and ST_DWithin(i.location, " + POINT + ", c.duplicate_radius_m)";
+
+    /** Open issues of the category within that category's own duplicate radius, nearest first. */
+    @Query(nativeQuery = true, value = NEARBY_COLUMNS + NEARBY_CONDITION + " order by distance_m, i.id limit 20")
+    List<NearbyRow> findOpenNear(long categoryId, double latitude, double longitude);
+
+    /**
+     * The same rule for one issue, and locks its row until the transaction ends, so the issue cannot be
+     * closed or merged between this check and the report that joins it.
+     */
+    @Query(nativeQuery = true, value = "select i.id" + NEARBY_CONDITION + " and i.id = :issueId for update of i")
+    Optional<Long> lockIfOpenNear(long issueId, long categoryId, double latitude, double longitude);
+
+    /** Newest first. Merged issues are left out: the issue they were merged into stands for them. */
+    @Query(nativeQuery = true, value = """
+            select i.id, c.name as category, i.status, i.closure_reason,
+                   ST_Y(cast(i.location as geometry)) as latitude, ST_X(cast(i.location as geometry)) as longitude,
+                   i.created_at
+            from civic_issue i join category c on c.id = i.category_id
+            where cast(i.location as geometry) && ST_MakeEnvelope(:west, :south, :east, :north, 4326)
+              and i.status in (:statuses)
+              and i.closure_reason is distinct from 'MERGED'
+              and (:categoryId is null or i.category_id = :categoryId)
+            order by i.created_at desc, i.id desc
+            limit :limit
+            """)
+    List<MapRow> findInBox(double west, double south, double east, double north,
+            Collection<String> statuses, Long categoryId, int limit);
+
+    interface NearbyRow {
+        Long getId();
+        String getCategory();
+        IssueStatus getStatus();
+        Double getDistanceM();
+        Instant getCreatedAt();
+    }
+
+    interface MapRow {
+        Long getId();
+        String getCategory();
+        IssueStatus getStatus();
+        ClosureReason getClosureReason();
+        Double getLatitude();
+        Double getLongitude();
+        Instant getCreatedAt();
+    }
 
     @Query("select i from CivicIssue i join fetch i.category where i.id in :ids")
     List<CivicIssue> findWithCategory(Collection<Long> ids);
