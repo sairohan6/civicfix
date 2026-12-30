@@ -10,7 +10,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { CardListSkeleton } from '../../components/Skeleton'
 import { useToast } from '../../components/toast'
 import { LocationPicker } from './LocationPicker'
-import { NearbyChoice } from './NearbyChoice'
+import { NearbyChoice, OtherCategories } from './NearbyChoice'
 import { PhotoPicker } from './PhotoPicker'
 import type { PickedPhoto } from './photos'
 import { useNearby } from './useNearby'
@@ -75,6 +75,13 @@ function ReportForm({ categories }: { categories: Category[] }) {
 
   const clear = (field: keyof Errors) => setErrors((before) => ({ ...before, [field]: undefined }))
 
+  function switchCategory(id: number) {
+    setCategoryId(String(id))
+    setErrors((before) => ({ ...before, categoryId: undefined, nearby: undefined }))
+    // The button that was pressed is about to disappear, so move to the field it changed.
+    form.current?.querySelector('select')?.focus()
+  }
+
   function check(): Errors {
     const length = [...description.trim()].length
     return {
@@ -123,6 +130,7 @@ function ReportForm({ categories }: { categories: Category[] }) {
         <PhotoPicker photos={photos} onChange={(update) => { setPhotos(update); clear('photos') }} error={errors.photos} />
         <LocationPicker place={place} onChange={(next) => { setPlace(next); clear('location') }} error={errors.location} />
         <NearbyChoice nearby={nearby} error={errors.nearby} onChoose={() => clear('nearby')} />
+        <OtherCategories issues={nearby.others} onSwitch={switchCategory} />
         <TextArea label="Describe it" required maxLength={2000} value={description} error={errors.description}
           hint="What is wrong, and anything that helps the team find it. At least 10 characters."
           onChange={(event) => { setDescription(event.target.value); clear('description') }} />

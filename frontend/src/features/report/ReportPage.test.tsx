@@ -18,15 +18,15 @@ function gps(answer: (ok: PositionCallback, fail: PositionErrorCallback) => void
 const reading = (latitude: number, longitude: number, accuracy: number) =>
   ({ coords: { latitude, longitude, accuracy } }) as GeolocationPosition
 
-const nearbyIssue = { id: 42, category: 'Water leak', status: 'ASSIGNED', distanceM: 8, reportedAt: '2026-12-30T10:00:00Z', reporters: 3, reportedByMe: false }
+const nearbyIssue = { id: 42, categoryId: 7, category: 'Water leak', status: 'ASSIGNED', distanceM: 8, reportedAt: '2026-12-30T10:00:00Z', reporters: 3, reportedByMe: false }
 
-async function openForm(submit: Reply = () => ({ status: 201 }), nearby: object[] = []) {
+async function openForm(submit: Reply = () => ({ status: 201 }), nearby: object[] = [], others: object[] = []) {
   const sent: InternalAxiosRequestConfig[] = []
   fakeServer({
     '/refresh': () => ({ status: 200, data: sessionFor('t') }),
-    '/categories': () => ({ status: 200, data: [{ id: 7, name: 'Water leak' }] }),
+    '/categories': () => ({ status: 200, data: [{ id: 7, name: 'Water leak' }, { id: 8, name: 'Pothole' }] }),
     '/reports/mine': () => emptyPage,
-    '/issues/nearby': () => ({ status: 200, data: nearby }),
+    '/issues/nearby': () => ({ status: 200, data: { sameCategory: nearby, otherCategories: others } }),
     '/reports': (config) => {
       sent.push(config)
       return submit(config)
@@ -200,4 +200,25 @@ test('a conflict from the server shows its candidates, keeps the form and asks',
   await user.click(send())
   expect(await screen.findByText('Your report was sent.')).toBeInTheDocument()
   expect((sent[1].data as FormData).getAll('seenIssueIds')).toEqual(['42'])
+})
+
+const pothole = { ...nearbyIssue, id: 50, categoryId: 8, category: 'Pothole' }
+
+test('issues of other categories are shown but never block sending', async () => {
+  const { sent, user } = await openForm(undefined, [], [pothole])
+  await fillWithPin(user)
+  expect(await screen.findByRole('heading', { name: 'Also reported at this spot' })).toBeInTheDocument()
+  await user.click(send())
+  expect(await screen.findByText('Your report was sent.')).toBeInTheDocument()
+  const form = sent[0].data as FormData
+  expect([form.get('categoryId'), form.has('joinIssueId'), form.has('seenIssueIds')]).toEqual(['7', false, false])
+})
+
+test('switching to the other category changes the report and keeps the rest', async () => {
+  const { user } = await openForm(undefined, [], [pothole])
+  await fillWithPin(user)
+  await user.click(await screen.findByRole('button', { name: 'Switch to Pothole' }))
+  expect(screen.getByLabelText('What is the problem?')).toHaveValue('8')
+  expect(screen.getByLabelText('What is the problem?')).toHaveFocus()
+  expect(screen.getByLabelText('Describe it')).toHaveValue('Pipe leaking by the gate')
 })
