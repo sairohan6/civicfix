@@ -1,8 +1,10 @@
 # The whole of CivicFix with one command: docker compose up
-# Then open http://localhost:8080. It needs no settings and nothing else installed.
+# Then open http://localhost:8088. It needs no settings and nothing else installed.
 #
 # With invented issues and an account for each role:
 #   docker compose -f compose.yaml -f compose.demo.yaml up
+#
+# If port 8088 is taken, set another one first: CIVICFIX_PORT=9000
 #
 # To work on the code instead, use compose.dev.yaml. See README.md.
 name: civicfix-app
@@ -69,7 +71,7 @@ services:
     depends_on: { backend: { condition: service_healthy } }
     ports:
       # Only this computer can open it. Browsers accept the sign-in cookie over plain http only for localhost.
-      - "127.0.0.1:${CIVICFIX_PORT:-8080}:8080"
+      - "127.0.0.1:${CIVICFIX_PORT:-8088}:8080"
     restart: unless-stopped
 
   # docker compose run --rm backup      writes to ./backups
