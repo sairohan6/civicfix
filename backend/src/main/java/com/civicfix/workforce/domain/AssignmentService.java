@@ -46,9 +46,9 @@ public class AssignmentService {
         long departmentId = lifecycle.assign(admin, issueId, version);
         users.lock(workerId)
                 .filter(u -> u.getRole() == Role.WORKER && u.getDepartmentId() == departmentId)
-                .filter(u -> u.isEnabled() && u.isAvailable())
+                .filter(u -> u.isEnabled())
                 .orElseThrow(() -> new InvalidFieldException(
-                        "workerId", "Choose an available worker of this issue's department."));
+                        "workerId", "Choose a worker of this issue's department."));
         Long previous = activeWorkerIds(List.of(issueId)).get(issueId);
         if (previous != null && previous == workerId) {
             throw new InvalidFieldException("workerId", "This worker already has this issue.");

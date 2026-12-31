@@ -1,6 +1,10 @@
 package com.civicfix.issue.data;
 
 import com.civicfix.issue.domain.Category;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-public interface CategoryRepository extends JpaRepository<Category, Long> {}
+public interface CategoryRepository extends JpaRepository<Category, Long> {
+
+    Optional<Category> findByNameIgnoreCase(String name);
+}
