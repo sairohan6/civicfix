@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { MemoryRouter } from 'react-router'
@@ -42,7 +42,7 @@ const issue = {
 }
 const details = (change: object = {}, issueChange: object = {}) => ({
   issue: { ...issue, ...issueChange },
-  actions: ['REVIEW', 'REJECT', 'ASSIGN', 'MERGE'],
+  actions: ['REVIEW', 'REJECT', 'ASSIGN', 'MERGE', 'TRANSFER'],
   worker: null,
   reporters: 1,
   reports: [{ id: 9, description: 'Deep hole', createdAt: '2026-12-30T10:00:00Z', photos: [{ id: 31, approved: false }] }],
@@ -63,7 +63,7 @@ const loaded = () => screen.findByRole('heading', { name: 'Pothole #5' }, { time
 
 test.each(['CITIZEN', 'WORKER'] as const)('a %s has no admin pages', async (role) => {
   open('/admin', role, {})
-  expect(await screen.findByRole('heading', { name: 'Hello, Asha' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'This page is for admins' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Queue' })).not.toBeInTheDocument()
 })
 
@@ -85,8 +85,12 @@ test('the queue starts with what needs a decision and marks overdue issues', asy
   expect(screen.getByRole('link', { name: 'issue #4' })).toHaveAttribute('href', '/admin/issues/4')
   expect(queries[0]).toMatchObject({ status: 'REPORTED,UNDER_REVIEW', page: 0 })
   expect(screen.queryByLabelText('Department')).not.toBeInTheDocument()
-  await user.selectOptions(screen.getByLabelText('Show'), 'With a worker')
+  await user.click(screen.getByRole('button', { name: 'With a worker' }))
   await waitFor(() => expect(queries.at(-1)).toMatchObject({ status: 'ASSIGNED,IN_PROGRESS' }))
+  await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'charminar{Enter}')
+  await user.selectOptions(screen.getByLabelText('Sort by'), 'Earliest deadline')
+  await user.click(screen.getByRole('checkbox', { name: 'Only overdue' }))
+  await waitFor(() => expect(queries.at(-1)).toMatchObject({ status: 'ASSIGNED,IN_PROGRESS', q: 'charminar', sort: 'dueAt,asc', overdue: true }))
 })
 
 test('a review sends the severity, the approved photos and the version seen', async () => {
@@ -127,6 +131,22 @@ test('assign, merge and reject send what was chosen', async () => {
   })
 })
 
+test('moving an issue sends the department and the reason', async () => {
+  const sent: unknown[] = []
+  const user = open('/admin/issues/5', 'DEPT_ADMIN', {
+    '/issues/5': ok(details()),
+    '/issues/5/transfer': (config) => (sent.push(body(config)), { status: 204 }),
+  })
+  await loaded()
+  await waitFor(() => expect(screen.getByRole('option', { name: 'Water' })).toBeInTheDocument())
+  expect(screen.queryByRole('option', { name: 'Roads' })).not.toBeInTheDocument() // Its own department.
+  await user.selectOptions(screen.getByLabelText('Department'), 'Water')
+  await user.type(screen.getByLabelText('Why?'), 'A burst pipe')
+  await user.click(screen.getByRole('button', { name: 'Move' }))
+  expect(await screen.findByText('The issue was moved.')).toBeInTheDocument()
+  expect(sent).toEqual([{ version: 3, departmentId: 2, reason: 'A burst pipe' }])
+})
+
 test('after a conflict the page explains it and loads the current state', async () => {
   let changed = false
   const user = open('/admin/issues/5', 'DEPT_ADMIN', {
@@ -159,8 +179,8 @@ test('a missing choice is explained at its field', async () => {
 })
 
 const staff = [
-  { id: 1, fullName: 'Asha', email: 'asha@example.com', role: 'DEPT_ADMIN', departmentId: 1, activeTasks: 0 },
-  { id: 21, fullName: 'Ravi', email: 'ravi@example.com', role: 'WORKER', departmentId: 1, activeTasks: 1 },
+  { id: 1, fullName: 'Asha', email: 'asha@example.com', role: 'DEPT_ADMIN', departmentId: 1, enabled: true, activeTasks: 0 },
+  { id: 21, fullName: 'Ravi', email: 'ravi@example.com', role: 'WORKER', departmentId: 1, enabled: true, activeTasks: 1 },
 ]
 
 test('a department admin can only add workers to their own department', async () => {
@@ -191,17 +211,92 @@ test('a super admin chooses the role and department, and errors stay at their fi
   expect(screen.getAllByRole('button', { name: /Remove role/ })).toHaveLength(2)
 })
 
+test('a super admin disables an account and enables it again', async () => {
+  const sent: unknown[] = []
+  let enabled = true
+  const user = open('/admin/staff', 'SUPER_ADMIN', {
+    '/admin/users': () => ({ status: 200, data: [staff[0], { ...staff[1], enabled }] }),
+    '/admin/users/enabled': (config) => {
+      sent.push(body(config))
+      enabled = !enabled
+      return { status: 204 }
+    },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Disable Ravi' }))
+  expect(await screen.findByText('Give these tasks to someone else.')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Enable Ravi' }))
+  await screen.findByRole('button', { name: 'Disable Ravi' })
+  expect(sent).toEqual([{ email: 'ravi@example.com', enabled: false }, { email: 'ravi@example.com', enabled: true }])
+})
+
+test('a super admin adds a department and changes a category', async () => {
+  const sent: Record<string, unknown> = {}
+  const user = open('/admin/setup', 'SUPER_ADMIN', {
+    '/admin/departments': (config) => {
+      if (config.method === 'post') sent.department = body(config)
+      return { status: 200, data: [{ id: 1, name: 'Roads' }] }
+    },
+    '/admin/categories': ok([{ id: 7, name: 'Pothole', departmentId: 1, duplicateRadiusM: 20, slaHours: 72, safetyWeight: 0.6 }]),
+    '/admin/categories/7': (config) => {
+      sent.category = body(config)
+      return { status: 400, data: { detail: 'x', errors: { slaHours: 'Use 1 to 8760 hours.' } } }
+    },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Add a department' }, { timeout: 5000 }))
+  await user.type(screen.getByLabelText('Name of the department'), 'Parks')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Saved.')
+  await user.click(screen.getByRole('button', { name: 'Edit Pothole' }))
+  await user.clear(screen.getByLabelText('Hours to repair it'))
+  await user.type(screen.getByLabelText('Hours to repair it'), '0')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Use 1 to 8760 hours.')).toBeInTheDocument()
+  expect(sent).toEqual({ department: { name: 'Parks' }, category: { name: 'Pothole', departmentId: 1, duplicateRadiusM: 20, slaHours: 0, safetyWeight: 0.6 } })
+})
+
+test('only a super admin has the setup page', async () => {
+  open('/admin/setup', 'DEPT_ADMIN', {})
+  expect(await screen.findByRole('heading', { name: 'This page is for super admins' })).toBeInTheDocument()
+})
+
+test('the name and the password can be changed', async () => {
+  const sent: unknown[] = []
+  const user = open('/account', 'CITIZEN', {
+    '/account/name': (config) => (sent.push(body(config)), { status: 200, data: { ...sessionFor('t').user, fullName: 'Asha Rao' } }),
+    '/account/password': (config) => {
+      sent.push(body(config))
+      return sent.length === 2
+        ? { status: 400, data: { detail: 'x', errors: { currentPassword: 'This is not your current password.' } } }
+        : { status: 200, data: sessionFor('new') }
+    },
+  })
+  const name = await screen.findByLabelText('Full name')
+  await user.clear(name)
+  await user.type(name, 'Asha Rao')
+  await user.click(screen.getByRole('button', { name: 'Save name' }))
+  await screen.findByText('Your name was changed.')
+  await user.type(screen.getByLabelText('Current password'), 'wrong')
+  await user.type(screen.getByLabelText('New password'), 'a new password')
+  await user.click(screen.getByRole('button', { name: 'Change password' }))
+  expect(await screen.findByText('This is not your current password.')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Change password' }))
+  expect(await screen.findByText(/Your other devices are signed out/)).toBeInTheDocument()
+  expect(screen.getByLabelText('Current password')).toHaveValue('')
+  expect(sent).toEqual([{ fullName: 'Asha Rao' }, ...Array<object>(2).fill({ currentPassword: 'wrong', newPassword: 'a new password' })])
+})
+
 test('a citizen opens the history of a report and reads why it was rejected', async () => {
-  const report = { id: 9, issueId: 5, category: 'Pothole', description: 'Deep hole', status: 'REJECTED', closureReason: null, createdAt: '2026-12-30T10:00:00Z', photoIds: [] }
-  const user = open('/', 'CITIZEN', {
-    '/reports/mine': ok({ items: [report], page: 0, size: 10, totalItems: 1, totalPages: 1 }),
+  const report = { ...repaired, status: 'REJECTED' }
+  open('/issues/5', 'CITIZEN', {
+    '/reports/mine/5': ok([report]),
     '/issues/5/timeline': ok([
       { from: null, to: 'REPORTED', note: null, at: '2026-12-30T10:00:00Z' },
       { from: 'UNDER_REVIEW', to: 'REJECTED', note: 'This is a private road.', at: '2026-12-30T12:00:00Z' },
     ]),
   })
-  await user.click(await screen.findByRole('button', { name: /What has happened/ }))
-  expect(await screen.findByText('This is a private road.')).toBeInTheDocument()
+  // A rejected issue is not public any more, but its reporter still finds it.
+  expect(await screen.findByText('This is a private road.', {}, { timeout: 5000 })).toBeInTheDocument()
+  expect(screen.getByText('Deep hole')).toBeInTheDocument()
 })
 
 test('a repair shows its votes and new reports, and its photos can still be approved', async () => {
@@ -287,21 +382,19 @@ test('a worker starts a task, needs an after-photo, and hands the repair over', 
 
 test('only workers have a task page', async () => {
   open('/tasks', 'DEPT_ADMIN', {})
-  expect(await screen.findByRole('heading', { name: 'Hello, Asha' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'This page is for workers' })).toBeInTheDocument()
 })
 
 // The citizen's answer
 
-const repaired = { id: 9, issueId: 5, category: 'Pothole', description: 'Deep hole', status: 'RESOLVED', closureReason: null, createdAt: '2026-12-30T10:00:00Z', photoIds: [] }
+const repaired = { id: 9, issueId: 5, category: 'Pothole', description: 'Deep hole', status: 'RESOLVED', closureReason: null, createdAt: '2026-12-30T10:00:00Z', latitude: 17.4, longitude: 78.5, photoIds: [] }
 const fix = (change: object = {}) => ({ round: 2, afterPhotoIds: [40], myAnswer: null, mayAnswer: true, votes: { confirmed: 1, voters: 3, closesAt: '2027-01-07T10:00:00Z' }, ...change })
 
 function openRepaired(change: object = {}, answer: { status: number; data?: unknown } = { status: 204 }) {
   const sent: FormData[] = []
-  const user = open('/', 'CITIZEN', {
-    '/reports/mine': () => ({
-      status: 200,
-      data: { items: [sent.length ? { ...repaired, status: 'CLOSED', closureReason: 'CITIZEN_VERIFIED' } : repaired], page: 0, size: 10, totalItems: 1, totalPages: 1 },
-    }),
+  const user = open('/issues/5', 'CITIZEN', {
+    '/reports/mine/5': () => ({ status: 200, data: [sent.length ? { ...repaired, status: 'CLOSED', closureReason: 'CITIZEN_VERIFIED' } : repaired] }),
+    '/issues/5/timeline': ok([{ from: null, to: 'REPORTED', note: null, at: '2026-12-30T10:00:00Z' }]),
     '/issues/5/verification': (config) => {
       if (config.method === 'get') return { status: 200, data: fix(change) }
       sent.push(config.data as FormData)
@@ -310,6 +403,13 @@ function openRepaired(change: object = {}, answer: { status: number; data?: unkn
   })
   return { sent, user }
 }
+
+test('home asks about a repair before anything else', async () => {
+  open('/', 'CITIZEN', { '/reports/mine': ok({ items: [repaired, { ...repaired, id: 10, issueId: 6, status: 'REPORTED' }], page: 0, size: 10, totalItems: 2, totalPages: 1 }) })
+  const question = await screen.findByRole('region', { name: 'Is it fixed? You decide' })
+  expect(within(question).getByRole('link', { name: /Pothole/ })).toHaveAttribute('href', '/issues/5')
+  expect(within(screen.getByRole('region', { name: 'My reports' })).getAllByRole('link')).toHaveLength(1)
+})
 
 test('a citizen confirms the repair and sees the new status', async () => {
   const { sent, user } = openRepaired()
@@ -408,11 +508,13 @@ test('a failed notification page can be tried again', async () => {
 
 // The dashboard
 
-const counts = { open: 0, overdue: 0, awaiting: 0, verified: 0, unverified: 0 }
+const counts = { open: 0, overdue: 0, awaiting: 0, verified: 0, unverified: 0, rejected: 0 }
+const weeks = [{ start: '2026-12-21', reported: 7, verified: 3, unverified: 1 }, { start: '2026-12-28', reported: 9, verified: 2, unverified: 0 }]
 const summary = (change: object = {}) => ({
-  totals: { open: 1200, overdue: 30, awaiting: 4, verified: 60, unverified: 40 }, verifiedRate: 0.6, medianHours: 72, minimumSample: 10,
+  totals: { open: 1200, overdue: 30, awaiting: 4, verified: 60, unverified: 40, rejected: 12 }, verifiedRate: 0.6, medianHours: 72, minimumSample: 10,
   categories: [{ id: 1, name: 'Pothole', counts: { ...counts, open: 1200, overdue: 30 } }],
   departments: [{ id: 1, name: 'Roads', counts }, { id: 2, name: 'Water', counts }],
+  weeks,
   ...change,
 })
 
@@ -423,6 +525,7 @@ test('the dashboard keeps unverified closures apart from the solved ones', async
   expect(screen.getByText('3 days')).toBeInTheDocument()
   expect(screen.getByText('1,200 open')).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'By department' })).toBeInTheDocument()
+  expect(screen.getByRole('row', { name: '21 Dec 7 3 1' })).toBeInTheDocument()
 })
 
 test('with little data the dashboard says so instead of showing a number', async () => {

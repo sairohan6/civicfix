@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -26,10 +26,42 @@ const noCookie = () => ({ status: 401 })
 const signedIn = () => ({ status: 200, data: sessionFor('t') })
 const reports = (...items: object[]) => () => ({ status: 200, data: { items, page: 0, size: 20, totalItems: items.length, totalPages: 1 } })
 
-test('home sends a signed-out visitor to sign in', async () => {
+test('a visitor sees what CivicFix is, with the real numbers', async () => {
+  fakeServer({
+    '/refresh': noCookie,
+    '/public/totals': () => ({ status: 200, data: { open: 1234, awaiting: 5, verified: 60, unverified: 7, verifiedRate: 0.9 } }),
+    '/public/issues': () => ({ status: 200, data: { total: 0, items: [], groups: [] } }),
+  })
+  open('/')
+  expect(await screen.findByRole('heading', { name: 'It’s fixed when you say it’s fixed.' })).toBeInTheDocument()
+  expect(await screen.findByText('1,234')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'How a repair gets verified' })).toBeInTheDocument()
+})
+
+test('the start page invents no numbers when they do not load', async () => {
   fakeServer({ '/refresh': noCookie })
   open('/')
-  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  expect(await screen.findByText(/The numbers did not load/)).toBeInTheDocument()
+})
+
+test('after signing in, people continue where they wanted to go', async () => {
+  fakeServer({
+    '/refresh': noCookie, '/login': signedIn,
+    '/notifications': () => ({ status: 200, data: { items: [], page: 0, totalItems: 0, totalPages: 0 } }),
+  })
+  open('/notifications')
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Email'), 'asha@example.com')
+  await user.type(screen.getByLabelText('Password'), 'correct horse')
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeInTheDocument()
+})
+
+test.each([['a visitor', noCookie], ['a member', signedIn]])('an unknown address tells %s that nothing is there', async (_, refresh) => {
+  fakeServer({ '/refresh': refresh })
+  open('/no-such-page')
+  // The visitor's page is drawn first and replaced once the session is known.
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument())
 })
 
 test('a page load restores the session with a single refresh', async () => {
@@ -40,7 +72,7 @@ test('a page load restores the session with a single refresh', async () => {
   expect(calls.filter((path) => path === '/refresh')).toHaveLength(1)
 })
 
-test('registering signs the new citizen in, and signing out returns to sign in', async () => {
+test('registering signs the new citizen in, and signing out ends the visit', async () => {
   fakeServer({
     '/refresh': noCookie,
     '/register': () => ({ status: 201 }),
@@ -58,7 +90,7 @@ test('registering signs the new citizen in, and signing out returns to sign in',
 
   expect(screen.getByText('Your account is ready.')).toBeInTheDocument()
   await user.click(screen.getAllByRole('link', { name: 'Account' })[0])
-  await user.click(screen.getByRole('button', { name: 'Sign out' }))
+  await user.click(await screen.findByRole('button', { name: 'Sign out' }))
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
 })
 
@@ -155,7 +187,8 @@ test('the map is public and lists what its pins show', async () => {
   open('/map')
   expect(await screen.findByText('Closed, not verified', undefined, { timeout: 5000 })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: /After photo of Water leak/ })).toHaveAttribute('href', '/api/v1/public/photos/40')
+  const list = screen.getByRole('region', { name: 'Problems in this area' })
+  expect(within(list).getByRole('button', { name: /Water leak/ })).toBeInTheDocument()
   expect(queries[0].status).not.toContain('CLOSED')
 
   const user = userEvent.setup()
@@ -174,6 +207,23 @@ test('an empty part of the map says so', async () => {
 test('a crowded map shows counts instead of a part of the pins', async () => {
   fakeServer({ '/refresh': noCookie, '/public/issues': () => ({ status: 200, data: { total: 12345, items: [mapIssue], groups: [{ count: 12345, latitude: 17.4, longitude: 78.5 }] } }) })
   open('/map')
-  expect(await screen.findByText(/12,345 problems\. The numbers on the map show where/, {}, { timeout: 5000 })).toBeInTheDocument()
-  expect(screen.getByTitle('12,345 problems here. Zoom in.')).toHaveTextContent('12k')
+  expect(await screen.findByText(/12,345 problems in this area\. The numbers on the map show where/, {}, { timeout: 5000 })).toBeInTheDocument()
+  expect(await screen.findByTitle('12,345 problems here. Zoom in.')).toHaveTextContent('12k')
+})
+
+const publicIssue = { issue: mapIssue, steps: [{ status: 'REPORTED', at: '2026-12-30T10:00:00Z' }, { status: 'CLOSED', at: '2026-12-31T10:00:00Z' }] }
+
+test('a visitor reads a public issue without private parts', async () => {
+  fakeServer({ '/refresh': noCookie, '/public/issues/1': () => ({ status: 200, data: publicIssue }) })
+  open('/issues/1')
+  expect(await screen.findByRole('heading', { name: 'Water leak #1' }, { timeout: 5000 })).toBeInTheDocument()
+  expect(screen.getByText('Closed without proof')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'After' })).getByRole('button', { name: 'Open after photo 1' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Your report' })).not.toBeInTheDocument()
+})
+
+test('an issue that is not public looks like one that does not exist', async () => {
+  fakeServer({ '/refresh': noCookie })
+  open('/issues/1')
+  expect(await screen.findByRole('heading', { name: 'Page not found' }, { timeout: 5000 })).toBeInTheDocument()
 })
