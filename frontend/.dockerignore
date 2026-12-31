@@ -4,4 +4,3 @@ coverage
 .vite
 e2e
 test-results
-playwright-report

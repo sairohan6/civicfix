@@ -7,7 +7,7 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * How urgent an open issue is, from 0 to 100, and why. See section 9 of DESIGN.md.
+ * How urgent an open issue is, from 0 to 100, and why.
  *
  * @param points what each signal added. They are rounded one by one, so their sum can differ from the
  *     total by a hundredth or two.

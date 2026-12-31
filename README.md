@@ -54,5 +54,3 @@ cd frontend && npm ci && npm run dev          # http://localhost:5173, in a seco
 ```
 
 Tests: `./mvnw verify` in `backend`; `npm test` and `npm run e2e` in `frontend`.
-
-More: [design](docs/DESIGN.md).

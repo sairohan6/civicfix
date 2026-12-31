@@ -32,4 +32,3 @@ desktop.ini
 # Backups hold personal data
 backups/
 frontend/test-results/
-frontend/playwright-report/

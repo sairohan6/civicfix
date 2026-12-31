@@ -10,7 +10,7 @@ spring:
     password: ${POSTGRES_PASSWORD:}
     hikari:
       # PostgreSQL may otherwise reuse one plan for every map view and every place. A plan that suits a
-      # street is a hundred times too slow for the whole city. See docs/PERFORMANCE.md.
+      # street is a hundred times too slow for the whole city.
       connection-init-sql: set plan_cache_mode = force_custom_plan
   jpa:
     open-in-view: false

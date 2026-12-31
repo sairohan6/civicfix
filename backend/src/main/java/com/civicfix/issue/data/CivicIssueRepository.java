@@ -17,7 +17,7 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long>, J
 
     // Native queries name their columns like the getters that read them. With "closure_reason" for
     // getClosureReason(), Spring Data still finds the value, but only after an exception for every row,
-    // which made the public map five times slower (docs/PERFORMANCE.md).
+    // which made the public map five times slower.
 
     // PostGIS points are longitude first. The status list matches IssueStatus.OPEN; a test checks it.
     String POINT = "cast(ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326) as geography)";
