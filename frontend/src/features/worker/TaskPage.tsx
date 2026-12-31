@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toProblem } from '../../api/problem'
 import { getTask, resolveTask, startTask, type TaskDetails } from '../../api/tasks'
@@ -17,6 +17,7 @@ import { PlaceMap } from '../map/PlaceMap'
 import { PhotoPicker } from '../report/PhotoPicker'
 import type { PickedPhoto } from '../report/photos'
 import { ReportPhoto } from '../report/ReportPhoto'
+import { currentPlace, type Place } from './place'
 
 export function TaskPage() {
   const id = Number(useParams().id)
@@ -84,6 +85,8 @@ function Work({ issue, reload }: { issue: TaskDetails['issue']; reload: () => vo
   const [busy, setBusy] = useState(false)
   const [photoError, setPhotoError] = useState<string | undefined>()
   const [failure, setFailure] = useState<string | null>(null)
+  // Asked for when a photo is added, because by the time it is sent the worker may have left.
+  const place = useRef<Promise<Place | null> | null>(null)
   const started = issue.status === 'IN_PROGRESS'
 
   async function submit(event: FormEvent) {
@@ -96,7 +99,7 @@ function Work({ issue, reload }: { issue: TaskDetails['issue']; reload: () => vo
     setFailure(null)
     try {
       if (started) {
-        await resolveTask(issue, photos.map((p) => p.file))
+        await resolveTask(issue, photos.map((p) => p.file), await (place.current ?? null))
         showToast('Done. The people who reported it will check the repair.')
         navigate('/tasks')
         return
@@ -121,7 +124,16 @@ function Work({ issue, reload }: { issue: TaskDetails['issue']; reload: () => vo
           <div className="mt-3">
             <PhotoPicker photos={photos} label="Photos of the finished work" error={photoError}
               hint="Take 1 to 3 photos on site. The reporters see them. Avoid faces and number plates."
-              onChange={(update) => { setPhotos(update); setPhotoError(undefined) }} />
+              onChange={(update) => {
+                if (update(photos).length === 0) place.current = null
+                else place.current ??= currentPlace()
+                setPhotos(update)
+                setPhotoError(undefined)
+              }} />
+            <p className="mt-3 text-caption text-muted">
+              Your browser may ask for your location. It is used once, to measure how far you are from the issue. You
+              can refuse and still finish.
+            </p>
           </div>
         ) : (
           <p className="mt-1 text-muted">Press this when you begin, so that the reporters see it is in progress.</p>
