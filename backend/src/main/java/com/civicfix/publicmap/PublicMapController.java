@@ -1,12 +1,14 @@
 package com.civicfix.publicmap;
 
 import com.civicfix.common.errors.InvalidFieldException;
+import com.civicfix.common.errors.NotFoundException;
 import com.civicfix.issue.domain.ClosureReason;
 import com.civicfix.issue.domain.IssueService;
 import com.civicfix.issue.domain.IssueStatus;
 import com.civicfix.issue.domain.MapBox;
 import com.civicfix.issue.domain.MapGroup;
 import com.civicfix.issue.domain.MapIssue;
+import com.civicfix.issue.domain.PublicStep;
 import com.civicfix.media.domain.ImageKind;
 import com.civicfix.media.domain.ImageService;
 import com.civicfix.media.domain.PublicPhoto;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -86,12 +89,22 @@ class PublicMapController {
      */
     record PublicIssues(long total, List<PublicIssue> items, List<Group> groups) {}
 
+    /** One issue, for its own page. */
+    record PublicDetails(PublicIssue issue, List<PublicStep> steps) {}
+
     private final IssueService issues;
     private final ImageService images;
 
     PublicMapController(IssueService issues, ImageService images) {
         this.issues = issues;
         this.images = images;
+    }
+
+    @GetMapping("/{id}")
+    PublicDetails one(@PathVariable long id) {
+        MapIssue issue = issues.publicIssue(id).orElseThrow(() -> new NotFoundException("Issue not found."));
+        List<PublicPhoto> photos = images.approved(List.of(id)).getOrDefault(id, List.of());
+        return new PublicDetails(PublicIssue.from(issue, photos), issues.publicSteps(id));
     }
 
     @GetMapping

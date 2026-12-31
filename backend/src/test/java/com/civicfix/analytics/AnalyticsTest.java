@@ -40,6 +40,7 @@ class AnalyticsTest {
 
     @Test
     void everyIssueIsCountedOnceUnderItsRealOutcome() {
+        int before = summary(admin).read("$.totals.rejected"); // clearMap leaves rejected issues behind.
         issue(pothole, "REPORTED", null, 10, 1);
         issue(pothole, "IN_PROGRESS", null, -1, 1);
         issue(pothole, "RESOLVED", null, -1, 1); // past its deadline, but no longer the team's turn
@@ -54,6 +55,7 @@ class AnalyticsTest {
         assertThat(totals.<Integer>read("$.totals.awaiting")).isEqualTo(1);
         assertThat(totals.<Integer>read("$.totals.verified")).isEqualTo(1);
         assertThat(totals.<Integer>read("$.totals.unverified")).isEqualTo(2);
+        assertThat(totals.<Integer>read("$.totals.rejected")).isEqualTo(before + 1);
     }
 
     @Test
@@ -104,6 +106,33 @@ class AnalyticsTest {
         assertThat(all.<List<String>>read("$.categories[*].name")).hasSize(7).startsWith("Water leak");
         assertThat(all.<List<Object>>read("$.departments")).hasSize(4);
         assertThat(all.<Integer>read("$.departments[0].counts.open")).isEqualTo(2);
+    }
+
+    @Test
+    void theLastTwelveWeeksShowWhatCameInAndWhatWasClosed() {
+        int before = summary(admin).read("$.weeks[11].reported"); // clearMap leaves rejected issues behind.
+        long old = issue(pothole, "CLOSED", "UNVERIFIED", 1, 1);
+        long now = issue(pothole, "CLOSED", "CITIZEN_VERIFIED", 1, 1);
+        issue(leak, "REPORTED", null, 1, 1);
+        jdbc.sql("update civic_issue set created_at = now(), closed_at = now() where id = ?").param(now).update();
+        jdbc.sql("update civic_issue set closed_at = now() - interval '7 days' where id = ?").param(old).update();
+
+        var summary = summary(admin);
+        assertThat(summary.<List<Object>>read("$.weeks")).hasSize(12);
+        assertThat(summary.<Integer>read("$.weeks[11].reported")).isEqualTo(before + 1);
+        assertThat(summary.<Integer>read("$.weeks[11].verified")).isEqualTo(1);
+        assertThat(summary.<Integer>read("$.weeks[11].unverified")).isZero();
+        assertThat(summary.<Integer>read("$.weeks[10].unverified")).isEqualTo(1);
+    }
+
+    @Test
+    void theStartPageGetsOnlyTotals() {
+        close(leak, "CITIZEN_VERIFIED", 9, 5);
+        close(pothole, "UNVERIFIED", 1, 5);
+        var totals = client.get(null, "/api/v1/public/totals");
+        assertThat(totals.<java.util.Map<String, Object>>read("$"))
+                .containsOnlyKeys("open", "awaiting", "verified", "unverified", "verifiedRate")
+                .containsEntry("verified", 9).containsEntry("verifiedRate", 0.9);
     }
 
     @Test

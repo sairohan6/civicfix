@@ -94,6 +94,29 @@ class PublicMapTest {
         assertThat(client.get(null, BOX + "&category=" + garbage).<Integer>read("$.total")).isZero();
     }
 
+    @Test
+    void onePublicIssueShowsItsStepsWithoutNotesOrExactPlace() {
+        long issue = client.report(asha, pothole, 17.4123456, 78.5123456).issueId();
+        jdbc.sql("insert into status_history (issue_id, from_status, to_status, note) values (?, 'REPORTED', 'UNDER_REVIEW', 'Call Mr Rao')")
+                .param(issue).update();
+        String path = "/api/v1/public/issues/" + issue;
+
+        var shown = client.get(null, path);
+        assertThat(shown.<List<String>>read("$.steps[*].status")).containsExactly("REPORTED", "UNDER_REVIEW");
+        assertThat(shown.<Double>read("$.issue.latitude")).isEqualTo(17.4123);
+        assertThat(shown.body()).doesNotContain("Mr Rao", "Private Name", "needs fixing", "17.41234");
+
+        client.setStatus(issue, "REJECTED", null, null);
+        assertThat(client.get(null, path).status()).isEqualTo(404);
+        client.setStatus(issue, "CLOSED", "MERGED", client.report(asha, pothole, 17.45, 78.51).issueId());
+        assertThat(client.get(null, path).status()).isEqualTo(404);
+        assertThat(client.get(null, "/api/v1/public/issues/999999999").status()).isEqualTo(404);
+
+        // Its reporter still finds it, and nobody else does.
+        assertThat(client.get(asha, "/api/v1/reports/mine/" + issue).<List<Object>>read("$")).hasSize(1);
+        assertThat(client.get(client.citizen(), "/api/v1/reports/mine/" + issue).status()).isEqualTo(404);
+    }
+
     private void crowd(int count, double longitude) {
         jdbc.sql("""
                 insert into civic_issue (category_id, department_id, location, due_at)
