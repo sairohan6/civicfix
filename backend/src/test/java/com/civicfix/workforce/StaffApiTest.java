@@ -101,6 +101,28 @@ class StaffApiTest {
     }
 
     @Test
+    void onlyASuperAdminDisablesAccountsAndFindsThemAgain() {
+        assertThat(setEnabled(superAdmin, citizen, false).status()).isEqualTo(204);
+        assertThat(client.get(superAdmin, "/api/v1/admin/users").<List<Boolean>>read("$[?(@.id == " + citizen + ")].enabled"))
+                .containsExactly(false);
+        assertThat(client.get(admin, "/api/v1/admin/users").<List<Integer>>read("$[*].id")).doesNotContain((int) citizen);
+        assertThat(setEnabled(superAdmin, citizen, true).status()).isEqualTo(204);
+        assertThat(jdbc.sql("select enabled from app_user where id = ?").param(citizen).query(Boolean.class).single()).isTrue();
+
+        long worker = client.staff("WORKER", roads);
+        for (long person : new long[] {citizen, worker, admin}) {
+            assertThat(setEnabled(person, worker, false).status()).isEqualTo(403);
+        }
+        assertThat(setEnabled(superAdmin, superAdmin, false).status()).isEqualTo(403);
+        assertThat(setEnabled(superAdmin, client.staff("SUPER_ADMIN", null), false).status()).isEqualTo(403);
+    }
+
+    private Result setEnabled(long by, long person, boolean enabled) {
+        return client.post(by, "/api/v1/admin/users/enabled",
+                "{\"email\":\"" + client.email(person) + "\",\"enabled\":" + enabled + "}");
+    }
+
+    @Test
     void mistakesAreExplained() {
         assertThat(post(superAdmin, "nobody@example.com", "WORKER", roads).<String>read("$.errors.email"))
                 .contains("register first");

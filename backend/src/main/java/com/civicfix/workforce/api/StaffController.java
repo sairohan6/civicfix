@@ -29,6 +29,10 @@ class StaffController {
             @NotNull(message = "Choose a role.") Role role,
             Long departmentId) {}
 
+    record EnabledRequest(
+            @NotBlank(message = "Enter the person's email.") String email,
+            @NotNull Boolean enabled) {}
+
     private final StaffService staff;
 
     StaffController(StaffService staff) {
@@ -44,6 +48,12 @@ class StaffController {
     @GetMapping("/users")
     List<StaffMember> staff(@AuthenticationPrincipal Jwt jwt) {
         return staff.staff(CurrentUser.id(jwt));
+    }
+
+    @PostMapping("/users/enabled")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void setEnabled(@Valid @RequestBody EnabledRequest request, @AuthenticationPrincipal Jwt jwt) {
+        staff.setEnabled(CurrentUser.id(jwt), request.email(), request.enabled());
     }
 
     @PostMapping("/users/role")

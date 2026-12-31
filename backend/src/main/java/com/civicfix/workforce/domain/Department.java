@@ -24,6 +24,10 @@ public class Department {
         return id;
     }
 
+    void rename(String name) {
+        this.name = name;
+    }
+
     public String getName() {
         return name;
     }

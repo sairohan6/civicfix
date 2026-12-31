@@ -37,13 +37,35 @@ public class StaffService {
         return departments.findAll(Sort.by("name"));
     }
 
+    public String departmentName(long id) {
+        return departments.findById(id).map(Department::getName)
+                .orElseThrow(() -> new InvalidFieldException("departmentId", "Choose a department."));
+    }
+
+    /**
+     * For super admins only. It works at once and keeps everything the person did. A disabled worker's
+     * tasks stay in the list until an admin gives them to someone else.
+     */
+    @Transactional
+    public void setEnabled(long adminId, String email, boolean enabled) {
+        if (!users.requireAdmin(adminId).isSuper()) {
+            throw new AccessDeniedException("Only a super admin disables accounts");
+        }
+        AppUser user = users.lockByEmail(email)
+                .orElseThrow(() -> new InvalidFieldException("email", "No account uses this email."));
+        if (user.getRole() == Role.SUPER_ADMIN) {
+            throw new AccessDeniedException("Nobody disables a super admin here, themselves included");
+        }
+        users.setEnabled(user, enabled);
+    }
+
     /** A department admin sees their own department, a super admin everyone who is not a citizen. */
     public List<StaffMember> staff(long adminId) {
         return describe(users.staff(users.requireAdmin(adminId).departmentId()));
     }
 
-    public List<StaffMember> availableWorkers(long departmentId) {
-        return describe(users.availableWorkers(departmentId));
+    public List<StaffMember> enabledWorkers(long departmentId) {
+        return describe(users.enabledWorkers(departmentId));
     }
 
     /**
@@ -84,7 +106,7 @@ public class StaffService {
                 .collect(Collectors.toMap(TaskCount::getWorkerId, TaskCount::getTasks));
         return people.stream()
                 .map(u -> new StaffMember(u.getId(), u.getFullName(), u.getEmail(), u.getRole(),
-                        u.getDepartmentId(), tasks.getOrDefault(u.getId(), 0L)))
+                        u.getDepartmentId(), u.isEnabled(), tasks.getOrDefault(u.getId(), 0L)))
                 .toList();
     }
 }

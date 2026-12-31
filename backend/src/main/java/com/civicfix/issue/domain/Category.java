@@ -23,6 +23,9 @@ public class Category {
     @Column(nullable = false)
     private Long departmentId;
 
+    @Column(name = "duplicate_radius_m", nullable = false)
+    private int duplicateRadiusM;
+
     @Column(nullable = false)
     private int slaHours;
 
@@ -30,6 +33,23 @@ public class Category {
     private BigDecimal safetyWeight;
 
     protected Category() {}
+
+    Category(CategoryRules rules) {
+        change(rules);
+    }
+
+    /** Issues that exist keep their department and deadline. */
+    void change(CategoryRules rules) {
+        name = rules.name();
+        departmentId = rules.departmentId();
+        duplicateRadiusM = rules.duplicateRadiusM();
+        slaHours = rules.slaHours();
+        safetyWeight = rules.safetyWeight();
+    }
+
+    public CategoryRules rules() {
+        return new CategoryRules(name, departmentId, duplicateRadiusM, slaHours, safetyWeight);
+    }
 
     public Long getId() {
         return id;
