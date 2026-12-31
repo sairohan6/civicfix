@@ -39,6 +39,10 @@ management:
 civicfix:
   # Read once at startup, and only while there is no super admin. See FirstAdmin.
   first-admin-email: ${FIRST_ADMIN_EMAIL:}
+  # Invented issues and accounts, only for an empty database on your own computer. See DemoData.
+  demo:
+    enabled: ${DEMO_DATA:false}
+    password: ${DEMO_PASSWORD:}
   auth:
     jwt-secret: ${JWT_SECRET}
     issuer: civicfix
