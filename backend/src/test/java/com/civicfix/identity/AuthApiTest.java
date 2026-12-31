@@ -130,6 +130,18 @@ class AuthApiTest {
     }
 
     @Test
+    void oneAddressCannotCreateEndlessAccountsOrTestAListOfEmails() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            assertThat(register(i + email).getStatus()).isEqualTo(201);
+            assertThat(register(i + email).getStatus()).isEqualTo(409); // counts too
+        }
+        var blocked = register("another" + email);
+        assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getContentAsString()).contains("new accounts from this network");
+        assertThat(register(email).getStatus()).isEqualTo(429);
+    }
+
+    @Test
     void repeatedFailuresAreLimited() throws Exception {
         register(email);
         for (int i = 0; i < 5; i++) {

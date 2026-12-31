@@ -5,7 +5,7 @@ spring:
     # Local development reads the repository's .env; real environment variables win.
     import: "optional:file:../.env[.properties]"
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${POSTGRES_DB:civicfix}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${POSTGRES_DB:civicfix}?logServerErrorDetail=false # details hold emails and places, and end up in logs
     username: ${POSTGRES_USER:civicfix}
     password: ${POSTGRES_PASSWORD:}
     hikari:
@@ -67,6 +67,7 @@ civicfix:
     login-window: 15m
     max-failures-per-account: 5
     max-failures-per-ip: 50
+    max-registrations-per-ip: 20 # in one login-window. A whole office may share one address.
   media:
     directory: ${MEDIA_DIR:uploads}
     orphan-cleanup-cron: "0 30 3 * * *"

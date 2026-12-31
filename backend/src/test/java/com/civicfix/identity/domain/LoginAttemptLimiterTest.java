@@ -92,7 +92,7 @@ class LoginAttemptLimiterTest {
 
     private LoginAttemptLimiter create() {
         return new LoginAttemptLimiter(jdbc, new AuthProperties("x".repeat(32), "civicfix", Duration.ofMinutes(15),
-                Duration.ofDays(14), Duration.ofMinutes(15), 3, 5), clock);
+                Duration.ofDays(14), Duration.ofMinutes(15), 3, 5, 4), clock);
     }
 
     private int attempts(int times) {

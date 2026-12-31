@@ -22,6 +22,6 @@ class AuthPropertiesTest {
 
     private static AuthProperties with(String secret) {
         Duration d = Duration.ofMinutes(15);
-        return new AuthProperties(secret, "civicfix", d, d, d, 5, 50);
+        return new AuthProperties(secret, "civicfix", d, d, d, 5, 50, 20);
     }
 }
