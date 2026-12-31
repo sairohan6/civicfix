@@ -245,7 +245,8 @@ class ReviewApiTest {
 
         assertThat(queue(admin, "?status=REPORTED")).containsExactly(hole);
         assertThat(queue(otherAdmin, "?status=REPORTED")).containsExactly(water);
-        assertThat(queue(superAdmin, "?status=REPORTED")).containsExactly(water, hole); // 24 h before 72 h
+        assertThat(queue(superAdmin, "?status=REPORTED")).containsExactly(hole, water); // more dangerous
+        assertThat(queue(superAdmin, "?status=REPORTED&sort=dueAt")).containsExactly(water, hole); // 24 h before 72 h
         assertThat(queue(superAdmin, "?status=REPORTED&departmentId=" + roads)).containsExactly(hole);
         assertThat(client.get(admin, "/api/v1/issues?sort=severity").status()).isEqualTo(400);
     }

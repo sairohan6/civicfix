@@ -141,7 +141,7 @@ public class ReportTestClient {
 
     /** Takes every existing issue out of the way, so a test starts with an empty map. */
     public void clearMap() {
-        jdbc.sql("update civic_issue set status = 'REJECTED', closure_reason = null, merged_into_id = null").update();
+        jdbc.sql("update civic_issue set status = 'REJECTED', closure_reason = null, merged_into_id = null, priority_score = 0").update();
     }
 
     public void setStatus(long issueId, String status, String closureReason, Long mergedInto) {
