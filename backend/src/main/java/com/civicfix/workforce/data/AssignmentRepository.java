@@ -12,6 +12,10 @@ public interface AssignmentRepository extends JpaRepository<Assignment, Long> {
 
     List<Assignment> findByIssueIdInAndEndedAtIsNull(Collection<Long> issueIds);
 
+    List<Assignment> findByWorkerIdAndEndedAtIsNull(Long workerId);
+
+    boolean existsByIssueIdAndWorkerIdAndEndedAtIsNull(Long issueId, Long workerId);
+
     boolean existsByWorkerIdAndEndedAtIsNull(Long workerId);
 
     /** Runs at once, unlike a change to the entity, so the next insert meets a free unique index. */
