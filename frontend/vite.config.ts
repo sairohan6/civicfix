@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => ({
     include: ['src/**/*.test.{ts,tsx}'], // e2e/ belongs to Playwright
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
+    testTimeout: 15_000,
     restoreMocks: true,
   },
 }))

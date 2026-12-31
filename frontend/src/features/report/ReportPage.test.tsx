@@ -39,7 +39,7 @@ async function openForm(submit: Reply = () => ({ status: 201 }), nearby: object[
       <SessionProvider><ToastProvider><AppRoutes /></ToastProvider></SessionProvider>
     </MemoryRouter>,
   )
-  await screen.findByRole('group', { name: 'What is the problem?' }, { timeout: 5000 })
+  await screen.findByRole('group', { name: 'What is the problem?' })
   return { sent, user: userEvent.setup({ applyAccept: false }) }
 }
 
