@@ -28,7 +28,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {/* The live region stays in the page, because screen readers miss regions added with their text. */}
       <div role="status" className="pointer-events-none fixed inset-x-4 bottom-[calc(6.5rem+env(safe-area-inset-bottom))] z-20 flex justify-center lg:bottom-6">
         {toast && (
-          <div key={toast.id} className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-xl border border-line bg-surface py-1.5 pr-1.5 pl-4 shadow-float">
+          <div key={toast.id} className="pointer-events-auto flex w-full motion-safe:animate-toast max-w-md items-center gap-3 rounded-xl border border-line bg-surface py-1.5 pr-1.5 pl-4 shadow-float">
             <Icon className={`size-5 shrink-0 ${toast.kind === 'error' ? 'text-danger' : 'text-verified'}`} aria-hidden="true" />
             <p className="flex-1 py-1.5">{toast.message}</p>
             <button type="button" aria-label="Close message" onClick={() => setToast(null)}

@@ -1,9 +1,10 @@
-import { Bell, CircleUser, House, ListChecks, Map, Plus, type LucideIcon } from 'lucide-react'
+import { Bell, ChartColumn, CircleUser, House, ListChecks, Map, Plus, SlidersHorizontal, Users, type LucideIcon } from 'lucide-react'
 import { Link, NavLink, Outlet } from 'react-router'
 import { Logo } from '../brand/Logo'
 import { isAdmin, useSession } from '../auth/session'
 import { useUnread } from '../features/notifications/useUnread'
 import { ButtonLink } from './Button'
+import { OfflineNote } from './OfflineNote'
 
 export interface LayoutContext {
   refreshUnread: () => void
@@ -19,6 +20,9 @@ const home: Place = { to: '/', label: 'Home', icon: House }
 const map: Place = { to: '/map', label: 'Map', icon: Map }
 const queue: Place = { to: '/admin', label: 'Queue', icon: ListChecks }
 const tasks: Place = { to: '/tasks', label: 'Tasks', icon: ListChecks }
+const dashboard: Place = { to: '/admin/dashboard', label: 'Dashboard', icon: ChartColumn }
+const people: Place = { to: '/admin/staff', label: 'People', icon: Users }
+const setup: Place = { to: '/admin/setup', label: 'Setup', icon: SlidersHorizontal }
 const account: Place = { to: '/account', label: 'Account', icon: CircleUser }
 
 /** Sidebar from 1024 px; below that a top bar with the bell, and bottom navigation. Reporting is one tap away in both. */
@@ -28,21 +32,23 @@ export function AppLayout() {
   const bellLabel = unread === 0 ? 'Notifications' : `Notifications, ${unread} unread`
   const context: LayoutContext = { refreshUnread: refresh }
   const afterReport = isAdmin(user) ? [queue, account] : user?.role === 'WORKER' ? [tasks, account] : [account]
+  // On phones the other admin pages are tabs at the top of the queue: see AdminTabs.
+  const sidebar = isAdmin(user) ? [queue, dashboard, people, ...(user?.role === 'SUPER_ADMIN' ? [setup] : []), account] : afterReport
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <a href="#content" className="sr-only z-30 rounded-lg bg-surface px-4 py-3 font-semibold text-primary focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
         Skip to content
       </a>
 
       <nav aria-label="Main" className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-surface p-4 lg:flex">
-        <div className="px-2 py-3"><Logo /></div>
+        <Link to="/" aria-label="CivicFix, start page" className="rounded-lg px-2 py-3"><Logo /></Link>
         <ButtonLink to="/report" className="mt-4">
           <Plus className="size-5" aria-hidden="true" />Report a problem
         </ButtonLink>
         <ul className="mt-6 space-y-1">
-          {[home, map, ...afterReport].map(({ to, label, icon: Icon }) => (
+          {[home, map, ...sidebar].map(({ to, label, icon: Icon }) => (
             <li key={to}>
-              <NavLink to={to} end={to === '/'} className="flex min-h-12 items-center gap-3 rounded-lg px-3 font-semibold text-muted hover:bg-canvas aria-[current=page]:bg-primary-tint aria-[current=page]:text-primary">
+              <NavLink to={to} end={to === '/' || to === '/admin'} className="flex min-h-12 items-center gap-3 rounded-lg px-3 font-semibold text-muted hover:bg-canvas aria-[current=page]:bg-primary-tint aria-[current=page]:text-primary">
                 <Icon className="size-5" aria-hidden="true" />{label}
               </NavLink>
             </li>
@@ -64,7 +70,8 @@ export function AppLayout() {
         </Link>
       </header>
 
-      <main id="content" tabIndex={-1} className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-12">
+      <main id="content" tabIndex={-1} className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-0">
+        <OfflineNote />
         <Outlet context={context} />
       </main>
 
