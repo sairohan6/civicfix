@@ -55,3 +55,7 @@ civicfix:
   verification:
     window: ${VERIFICATION_WINDOW:7d}
     closing-cron: "0 */10 * * * *"
+  priority:
+    interval: 1h
+  escalation:
+    cron: "0 * * * * *" # every minute; it only looks at overdue issues

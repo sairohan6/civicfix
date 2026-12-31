@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Duration;
 
 @Entity
@@ -25,6 +26,9 @@ public class Category {
     @Column(nullable = false)
     private int slaHours;
 
+    @Column(nullable = false, precision = 3, scale = 2)
+    private BigDecimal safetyWeight;
+
     protected Category() {}
 
     public Long getId() {
@@ -37,6 +41,10 @@ public class Category {
 
     Long getDepartmentId() {
         return departmentId;
+    }
+
+    double safetyWeight() {
+        return safetyWeight.doubleValue();
     }
 
     Duration sla() {

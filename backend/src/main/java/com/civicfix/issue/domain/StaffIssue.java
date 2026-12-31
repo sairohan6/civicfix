@@ -2,7 +2,11 @@ package com.civicfix.issue.domain;
 
 import java.time.Instant;
 
-/** What the issue's admins and its worker see, exact place included. */
+/**
+ * What the issue's admins and its worker see, exact place included.
+ *
+ * @param priority null once the work is finished
+ */
 public record StaffIssue(
         long id,
         long version,
@@ -18,4 +22,5 @@ public record StaffIssue(
         boolean overdue,
         Long mergedIntoId,
         int resolutionRound,
-        int reopenCount) {}
+        int reopenCount,
+        PriorityView priority) {}

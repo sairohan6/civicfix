@@ -13,6 +13,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import org.locationtech.jts.geom.Point;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -33,6 +34,8 @@ public class IssueLifecycleService {
     private final CivicIssueRepository issues;
     private final StatusHistoryRepository history;
     private final EntityManager entities;
+    private final EscalationService escalations;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     IssueLifecycleService(
@@ -40,11 +43,15 @@ public class IssueLifecycleService {
             CivicIssueRepository issues,
             StatusHistoryRepository history,
             EntityManager entities,
+            EscalationService escalations,
+            ApplicationEventPublisher events,
             Clock clock) {
         this.categories = categories;
         this.issues = issues;
         this.history = history;
         this.entities = entities;
+        this.escalations = escalations;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -53,6 +60,7 @@ public class IssueLifecycleService {
         Category category = categories.findById(categoryId).orElseThrow();
         CivicIssue issue = issues.save(new CivicIssue(category, location, now));
         history.save(new StatusHistory(issue.getId(), null, IssueStatus.REPORTED, reporterId, null, now));
+        announce(issue, null, reporterId);
         return issue.getId();
     }
 
@@ -62,6 +70,7 @@ public class IssueLifecycleService {
         if (issue.getStatus() != IssueStatus.UNDER_REVIEW) {
             move(issue, IssueAction.REVIEW, admin, null);
         }
+        events.publishEvent(new IssueChanged(issueId)); // The severity may be the only change.
     }
 
     public void reject(Admin admin, long issueId, long version, String reason) {
@@ -96,6 +105,7 @@ public class IssueLifecycleService {
         issue.mergeInto(target, clock.instant());
         move(issue, IssueAction.MERGE, admin, "Merged into issue #" + targetId + ".");
         note(target, admin, "Issue #" + issueId + " was merged into this one.");
+        events.publishEvent(new IssueChanged(targetId)); // It may have more reporters now.
     }
 
     /** The photos of an issue may be approved in any status, so this checks everything but the status. */
@@ -142,6 +152,7 @@ public class IssueLifecycleService {
         checkAllowed(IssueAction.DISPUTE, issue);
         issue.reopen(clock.instant());
         move(issue, IssueAction.DISPUTE, reporterId, "A reporter says it is not fixed. The issue is open again.");
+        escalations.reopened(issue);
     }
 
     /** Closes at most {@code limit} issues and returns how many. */
@@ -212,6 +223,13 @@ public class IssueLifecycleService {
         IssueStatus from = issue.getStatus();
         issue.setStatus(action.to());
         history.save(new StatusHistory(issue.getId(), from, action.to(), actorId, note, clock.instant()));
+        announce(issue, from, actorId);
+    }
+
+    private void announce(CivicIssue issue, IssueStatus from, Long actorId) {
+        events.publishEvent(new IssueMoved(issue.getId(), issue.getDepartmentId(), from, issue.getStatus(),
+                issue.getClosureReason(), issue.getMergedIntoId(), actorId));
+        events.publishEvent(new IssueChanged(issue.getId()));
     }
 
     private void note(CivicIssue issue, Admin admin, String note) {

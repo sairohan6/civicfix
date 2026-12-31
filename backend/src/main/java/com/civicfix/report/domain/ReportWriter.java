@@ -1,6 +1,7 @@
 package com.civicfix.report.domain;
 
 import com.civicfix.common.errors.ConflictException;
+import com.civicfix.issue.domain.IssueChanged;
 import com.civicfix.issue.domain.IssueLifecycleService;
 import com.civicfix.issue.domain.IssueService;
 import com.civicfix.media.domain.ImageService;
@@ -9,6 +10,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import org.locationtech.jts.geom.Point;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,7 @@ class ReportWriter {
     private final DuplicateGuard duplicates;
     private final ReportRepository reports;
     private final ImageService images;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     ReportWriter(
@@ -34,6 +37,7 @@ class ReportWriter {
             DuplicateGuard duplicates,
             ReportRepository reports,
             ImageService images,
+            ApplicationEventPublisher events,
             Clock clock) {
         this.lifecycle = lifecycle;
         this.issues = issues;
@@ -41,6 +45,7 @@ class ReportWriter {
         this.duplicates = duplicates;
         this.reports = reports;
         this.images = images;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -52,6 +57,7 @@ class ReportWriter {
                 : open(input, place, reporterId);
         Report report = reports.save(new Report(issueId, reporterId, input, place, clock.instant()));
         images.attachToReport(photoKeys, issueId, report.getId(), reporterId);
+        events.publishEvent(new IssueChanged(issueId)); // One more reporter.
         return report;
     }
 
