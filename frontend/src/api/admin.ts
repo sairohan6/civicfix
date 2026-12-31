@@ -1,7 +1,7 @@
 import { api, type Role } from './client'
 import type { ClosureReason, IssueStatus } from './reports'
 
-export type IssueAction = 'REVIEW' | 'REJECT' | 'ASSIGN' | 'MERGE'
+export type IssueAction = 'REVIEW' | 'REJECT' | 'ASSIGN' | 'MERGE' | 'TRANSFER'
 
 export type PrioritySignal = 'SEVERITY' | 'SAFETY' | 'REPORTERS' | 'AGE'
 
@@ -123,11 +123,24 @@ export interface StaffMember {
   email: string
   role: Role
   departmentId: number | null
+  enabled: boolean
   activeTasks: number
 }
 
+export interface QueueQuery {
+  status?: string
+  departmentId?: string
+  categoryId?: string
+  severity?: string
+  overdue?: boolean
+  /** An issue number or words from its reports. */
+  q?: string
+  sort?: string
+  page: number
+}
+
 export async function getQueue(
-  query: { status?: string; departmentId?: string; page: number }, signal?: AbortSignal,
+  query: QueueQuery, signal?: AbortSignal,
 ): Promise<QueuePage> {
   return (await api.get<QueuePage>('/issues', { params: query, signal })).data
 }
@@ -162,6 +175,10 @@ export async function assignIssue({ id, version }: Seen, workerId: number | null
   await api.post(`/issues/${id}/assign`, { version, workerId })
 }
 
+export async function transferIssue({ id, version }: Seen, departmentId: number | null, reason: string) {
+  await api.post(`/issues/${id}/transfer`, { version, departmentId, reason })
+}
+
 export async function getDepartments(signal?: AbortSignal): Promise<Department[]> {
   return (await api.get<Department[]>('/admin/departments', { signal })).data
 }
@@ -172,4 +189,8 @@ export async function getStaff(signal?: AbortSignal): Promise<StaffMember[]> {
 
 export async function setRole(email: string, role: Role, departmentId: number | null) {
   await api.post('/admin/users/role', { email, role, departmentId })
+}
+
+export async function setEnabled(email: string, enabled: boolean) {
+  await api.post('/admin/users/enabled', { email, enabled })
 }

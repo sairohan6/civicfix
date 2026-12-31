@@ -64,3 +64,12 @@ export const publicPhotoUrl = (id: number) => `/api/v1/public/photos/${id}`
 export async function getPublicIssues(query: MapQuery, signal?: AbortSignal): Promise<PublicIssues> {
   return (await api.get<PublicIssues>('/public/issues', { params: query, signal })).data
 }
+
+export interface PublicDetails {
+  issue: PublicIssue
+  steps: { status: IssueStatus; at: string }[]
+}
+
+export async function getPublicIssue(id: number, signal?: AbortSignal): Promise<PublicDetails> {
+  return (await api.get<PublicDetails>(`/public/issues/${id}`, { signal })).data
+}
