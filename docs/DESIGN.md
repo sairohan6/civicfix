@@ -155,10 +155,17 @@ Each feature contains `api` (controllers, DTOs), `domain` (entities, rules) and 
 src/
   api/         axios client, typed calls
   auth/        session, route guards
-  features/    report, issue, map, worker, admin, notifications
+  features/    landing, home, report, issue, map, worker, admin, account, notifications, errors
   components/  shared UI
+  brand/       logo
   routes.tsx
 ```
+
+- **Pages load on demand.** Each area is its own file, so a citizen never downloads the admin pages or, before opening a map, the map library.
+- **Report draft.** The answers are kept in `localStorage` and the photos in IndexedDB, per account, with the idempotency key. A reload or a lost connection keeps them, and sending again cannot create a second report. Sending or signing out deletes them.
+- **Map.** Up to 500 issues are sent as pins, and the browser groups the ones that would overlap (`supercluster`). Above that the server sends counts per grid cell, so the answer stays small.
+- **Area search.** OpenStreetMap's Nominatim, only when the form is submitted and never while typing, as its rules ask. The words searched for go to that service; nothing else does.
+- **Dark mode.** A small script sets the theme before the first paint. OpenStreetMap has no dark tiles, so the light ones are inverted.
 
 ### Authentication
 
