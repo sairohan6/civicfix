@@ -4,6 +4,7 @@ import { MapLayout, RequireAdmin, RequireSession, RequireSignedOut, RequireWorke
 import { CardListSkeleton } from './components/Skeleton'
 import { AppLayout } from './components/AppLayout'
 import { AccountPage } from './features/account/AccountPage'
+import { DashboardPage } from './features/admin/DashboardPage'
 import { QueuePage } from './features/admin/QueuePage'
 import { StaffPage } from './features/admin/StaffPage'
 import { LoginPage } from './features/auth/LoginPage'
@@ -45,6 +46,7 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequireAdmin />}>
             <Route path="/admin" element={<QueuePage />} />
+            <Route path="/admin/dashboard" element={<DashboardPage />} />
             <Route path="/admin/staff" element={<StaffPage />} />
             <Route path="/admin/issues/:id" element={
               <Suspense fallback={<div className="p-5"><CardListSkeleton label="Loading the issue" /></div>}>
