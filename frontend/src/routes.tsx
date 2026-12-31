@@ -8,6 +8,7 @@ import { QueuePage } from './features/admin/QueuePage'
 import { StaffPage } from './features/admin/StaffPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { RegisterPage } from './features/auth/RegisterPage'
+import { NotificationsPage } from './features/notifications/NotificationsPage'
 import { TasksPage } from './features/worker/TasksPage'
 import { HomePage } from './features/home/HomePage'
 
@@ -32,6 +33,7 @@ export function AppRoutes() {
               <ReportPage />
             </Suspense>
           } />
+          <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route element={<RequireWorker />}>
             <Route path="/tasks" element={<TasksPage />} />

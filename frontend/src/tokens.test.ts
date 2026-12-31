@@ -23,6 +23,7 @@ test.each([
   ...statuses.map((name) => [name, `${name}-tint`]),
   ['ink', 'canvas'], ['muted', 'canvas'], ['muted', 'surface'], ['primary', 'canvas'], ['danger', 'canvas'],
   ['on-primary', 'primary'], ['on-primary', 'primary-strong'], ['on-primary-muted', 'primary'],
+  ['on-primary', 'danger'], ['ink', 'danger-tint'], ['muted', 'primary-tint'],
 ])('%s text is readable on %s', (text, background) => {
   expect(contrast(text, background)).toBeGreaterThanOrEqual(4.5)
 })

@@ -1,8 +1,13 @@
-import { CircleUser, House, ListChecks, Map, Plus, type LucideIcon } from 'lucide-react'
-import { NavLink, Outlet } from 'react-router'
+import { Bell, CircleUser, House, ListChecks, Map, Plus, type LucideIcon } from 'lucide-react'
+import { Link, NavLink, Outlet } from 'react-router'
 import { Logo } from '../brand/Logo'
 import { isAdmin, useSession } from '../auth/session'
+import { useUnread } from '../features/notifications/useUnread'
 import { ButtonLink } from './Button'
+
+export interface LayoutContext {
+  refreshUnread: () => void
+}
 
 interface Place {
   to: string
@@ -16,9 +21,12 @@ const queue: Place = { to: '/admin', label: 'Queue', icon: ListChecks }
 const tasks: Place = { to: '/tasks', label: 'Tasks', icon: ListChecks }
 const account: Place = { to: '/account', label: 'Account', icon: CircleUser }
 
-/** Sidebar from 1024 px, bottom navigation below that. Reporting is one tap away in both. */
+/** Sidebar from 1024 px; below that a top bar with the bell, and bottom navigation. Reporting is one tap away in both. */
 export function AppLayout() {
   const { user } = useSession()
+  const { unread, refresh } = useUnread()
+  const bellLabel = unread === 0 ? 'Notifications' : `Notifications, ${unread} unread`
+  const context: LayoutContext = { refreshUnread: refresh }
   const afterReport = isAdmin(user) ? [queue, account] : user?.role === 'WORKER' ? [tasks, account] : [account]
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
@@ -39,11 +47,25 @@ export function AppLayout() {
               </NavLink>
             </li>
           ))}
+          <li>
+            <NavLink to="/notifications" aria-label={bellLabel} className="flex min-h-12 items-center gap-3 rounded-lg px-3 font-semibold text-muted hover:bg-canvas aria-[current=page]:bg-primary-tint aria-[current=page]:text-primary">
+              <Bell className="size-5" aria-hidden="true" />Notifications
+              <Unread count={unread} className="ml-auto" />
+            </NavLink>
+          </li>
         </ul>
       </nav>
 
+      <header className="flex items-center justify-between border-b border-line bg-surface px-5 py-1 lg:hidden">
+        <Logo />
+        <Link to="/notifications" aria-label={bellLabel} className="relative -mr-2 grid size-12 place-items-center rounded-lg text-primary">
+          <Bell className="size-6" aria-hidden="true" />
+          <Unread count={unread} className="absolute top-0 right-0" />
+        </Link>
+      </header>
+
       <main id="content" tabIndex={-1} className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-12">
-        <Outlet />
+        <Outlet context={context} />
       </main>
 
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
@@ -62,6 +84,15 @@ export function AppLayout() {
         </ul>
       </nav>
     </div>
+  )
+}
+
+function Unread({ count, className }: { count: number; className: string }) {
+  if (count === 0) return null
+  return (
+    <span aria-hidden="true" className={`grid h-6 min-w-6 place-items-center rounded-full bg-danger px-1.5 text-caption font-semibold text-on-primary ${className}`}>
+      {count > 99 ? '99+' : count}
+    </span>
   )
 }
 
