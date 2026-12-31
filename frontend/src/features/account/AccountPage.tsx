@@ -1,19 +1,12 @@
 import { LogOut } from 'lucide-react'
 import { useState } from 'react'
-import type { Role } from '../../api/client'
 import { toProblem } from '../../api/problem'
 import { useSession } from '../../auth/session'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { PageHeader } from '../../components/PageHeader'
+import { roleNames } from '../../components/roleNames'
 import { useToast } from '../../components/toast'
-
-const roleNames: Record<Role, string> = {
-  CITIZEN: 'Citizen',
-  WORKER: 'Worker',
-  DEPT_ADMIN: 'Department admin',
-  SUPER_ADMIN: 'Super admin',
-}
 
 export function AccountPage() {
   const { user, signOut } = useSession()

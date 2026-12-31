@@ -1,7 +1,7 @@
 import { Navigate, Outlet } from 'react-router'
 import { AppLayout } from '../components/AppLayout'
 import { PublicLayout } from '../components/PublicLayout'
-import { useSession } from './session'
+import { isAdmin, useSession } from './session'
 
 export function RequireSession() {
   const { status } = useSession()
@@ -14,6 +14,12 @@ export function RequireSignedOut() {
   const { status } = useSession()
   if (status === 'restoring') return <Restoring />
   return status === 'signedOut' ? <Outlet /> : <Navigate to="/" replace />
+}
+
+/** Only hides pages. The server checks the role again on every request. */
+export function RequireAdmin() {
+  const { user } = useSession()
+  return isAdmin(user) ? <Outlet /> : <Navigate to="/" replace />
 }
 
 /** The map is public: members keep their navigation, visitors get a plain header. */
