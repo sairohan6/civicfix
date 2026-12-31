@@ -36,6 +36,3 @@ loadtest/.work/
 backups/
 frontend/test-results/
 frontend/playwright-report/
-
-# Study notes, only on this computer
-docs/LEARN.md

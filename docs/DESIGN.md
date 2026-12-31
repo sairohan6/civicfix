@@ -125,7 +125,7 @@ flowchart LR
 | JavaScript or TypeScript | TypeScript | API types catch contract mistakes early. |
 | Everything else | Keep | |
 
-Versions: Java 21, Spring Boot 4.1.x, current stable PostgreSQL with a matching PostGIS image. Confirm the latest patch when scaffolding.
+Versions: Java 21, Spring Boot 4.2.x, current stable PostgreSQL with a matching PostGIS image. Confirm the latest patch when scaffolding.
 
 ### Backend packages
 
@@ -520,7 +520,7 @@ The first version locked the whole category. The load test showed people in diff
 
 Eight milestones, worked through in order. Each one ships a usable slice **with its UI**; leaving the frontend until the last milestone, as the spec did, hides design mistakes until late.
 
-1. **Scaffold, Docker Compose, V1 migration, CI, authentication.** Done when: register and log in from the UI; CI is green.
+1. **Scaffold, Docker Compose, V1 migration, authentication.** Done when: register and log in from the UI.
 2. **Report submission with a pin picker, images, My Reports.** Done when: a phone can submit a photo report, also when GPS is blocked.
 3. **Issue map, nearby search, join, idempotency, locking.** Done when: the concurrent-submission test passes.
 4. **Review, reject, merge, assign.** Done when: an admin can process a queue. **Built.**
