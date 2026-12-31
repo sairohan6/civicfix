@@ -13,12 +13,13 @@ interface Place {
 const home: Place = { to: '/', label: 'Home', icon: House }
 const map: Place = { to: '/map', label: 'Map', icon: Map }
 const queue: Place = { to: '/admin', label: 'Queue', icon: ListChecks }
+const tasks: Place = { to: '/tasks', label: 'Tasks', icon: ListChecks }
 const account: Place = { to: '/account', label: 'Account', icon: CircleUser }
 
 /** Sidebar from 1024 px, bottom navigation below that. Reporting is one tap away in both. */
 export function AppLayout() {
   const { user } = useSession()
-  const afterReport = isAdmin(user) ? [queue, account] : [account]
+  const afterReport = isAdmin(user) ? [queue, account] : user?.role === 'WORKER' ? [tasks, account] : [account]
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       <a href="#content" className="sr-only z-30 rounded-lg bg-surface px-4 py-3 font-semibold text-primary focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
