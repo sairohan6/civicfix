@@ -1,4 +1,4 @@
-import { Users } from 'lucide-react'
+import { ChartColumn, Users } from 'lucide-react'
 import { useCallback } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { getDepartments, getQueue, type QueueItem } from '../../api/admin'
@@ -55,7 +55,10 @@ export function QueuePage() {
     <div className="mx-auto max-w-5xl px-5 py-6 lg:px-10 lg:py-10">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader title="Work queue"><p>The highest priority comes first.</p></PageHeader>
-        <ButtonLink to="/admin/staff" variant="secondary"><Users className="size-5" aria-hidden="true" />Staff</ButtonLink>
+        <div className="flex flex-wrap gap-3">
+          <ButtonLink to="/admin/dashboard" variant="secondary"><ChartColumn className="size-5" aria-hidden="true" />Dashboard</ButtonLink>
+          <ButtonLink to="/admin/staff" variant="secondary"><Users className="size-5" aria-hidden="true" />Staff</ButtonLink>
+        </div>
       </div>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <Select label="Show" value={filter} onChange={(event) => change('show', event.target.value)}>

@@ -405,3 +405,44 @@ test('a failed notification page can be tried again', async () => {
   await user.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByText('Pothole #5 is overdue.')).toBeInTheDocument()
 })
+
+// The dashboard
+
+const counts = { open: 0, overdue: 0, awaiting: 0, verified: 0, unverified: 0 }
+const summary = (change: object = {}) => ({
+  totals: { open: 1200, overdue: 30, awaiting: 4, verified: 60, unverified: 40 }, verifiedRate: 0.6, medianHours: 72, minimumSample: 10,
+  categories: [{ id: 1, name: 'Pothole', counts: { ...counts, open: 1200, overdue: 30 } }],
+  departments: [{ id: 1, name: 'Roads', counts }, { id: 2, name: 'Water', counts }],
+  ...change,
+})
+
+test('the dashboard keeps unverified closures apart from the solved ones', async () => {
+  open('/admin/dashboard', 'SUPER_ADMIN', { '/analytics/summary': ok(summary()) })
+  expect(await screen.findByText('60%')).toBeInTheDocument()
+  expect(screen.getByText(/60 confirmed by the reporters. 40 closed without enough answers/)).toBeInTheDocument()
+  expect(screen.getByText('3 days')).toBeInTheDocument()
+  expect(screen.getByText('1,200 open')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'By department' })).toBeInTheDocument()
+})
+
+test('with little data the dashboard says so instead of showing a number', async () => {
+  open('/admin/dashboard', 'DEPT_ADMIN', {
+    '/analytics/summary': ok(summary({
+      totals: { ...counts, verified: 1 }, verifiedRate: null, medianHours: null, departments: [{ id: 1, name: 'Roads', counts }],
+    })),
+  })
+  expect(await screen.findAllByText('Not enough data yet')).toHaveLength(2)
+  expect(screen.getByText(/needs 10 closed issues, and there is 1/)).toBeInTheDocument()
+  expect(screen.queryByText(/%/)).not.toBeInTheDocument()
+  expect(screen.getByText('Only Roads, since the first report.')).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'By department' })).not.toBeInTheDocument()
+})
+
+test('a failed dashboard can be tried again', async () => {
+  let works = false
+  const user = open('/admin/dashboard', 'DEPT_ADMIN', { '/analytics/summary': () => (works ? { status: 200, data: summary() } : { status: 500 }) })
+  await screen.findByRole('heading', { name: 'The dashboard did not load' })
+  works = true
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText('60%')).toBeInTheDocument()
+})
