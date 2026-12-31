@@ -29,9 +29,6 @@ desktop.ini
 .github/modernize/
 .claude/settings.local.json
 
-# Load test: throwaway passwords and raw output
-loadtest/.work/
-
 # Backups hold personal data
 backups/
 frontend/test-results/
