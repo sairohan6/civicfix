@@ -99,13 +99,13 @@ public class IssueService {
                 .collect(Collectors.toMap(IssueSummary::id, summary -> summary));
     }
 
-    /** Most urgent deadline first by default. A department admin only ever gets their own department. */
+    /** Highest priority first by default. A department admin only ever gets their own department. */
     public Page<StaffIssue> queue(Admin admin, Set<IssueStatus> statuses, Long departmentId, Pageable pageable) {
         if (departmentId != null && !admin.manages(departmentId)) {
             throw new AccessDeniedException("Another department's queue");
         }
         Long department = departmentId != null ? departmentId : admin.departmentId();
-        return issues.findQueue(statuses, department, Sorting.allowOnly(pageable, Set.of("dueAt", "createdAt")))
+        return issues.findQueue(statuses, department, Sorting.allowOnly(pageable, Set.of("priorityScore", "dueAt", "createdAt")))
                 .map(this::toStaffIssue);
     }
 
@@ -163,11 +163,16 @@ public class IssueService {
                 .map(r -> new FailedFixHint(r.getNewIssueId(), r.getResolvedIssueId())).toList();
     }
 
+    /** How far a place is from the issue, in metres. */
+    public double distance(long issueId, double latitude, double longitude) {
+        return issues.distanceTo(issueId, latitude, longitude);
+    }
+
     private StaffIssue toStaffIssue(CivicIssue i) {
         boolean overdue = IssueStatus.OPEN.contains(i.getStatus()) && i.getDueAt().isBefore(clock.instant());
         return new StaffIssue(i.getId(), i.getVersion(), i.getCategory().getName(), i.getDepartmentId(),
                 i.getStatus(), i.getClosureReason(), i.getSeverity(), i.getLocation().getY(), i.getLocation().getX(),
                 i.getCreatedAt(), i.getDueAt(), overdue, i.getMergedIntoId(),
-                i.getResolutionRound(), i.getReopenCount());
+                i.getResolutionRound(), i.getReopenCount(), i.getPriority());
     }
 }

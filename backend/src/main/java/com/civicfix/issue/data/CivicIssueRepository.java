@@ -109,6 +109,42 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
             """)
     List<Long> lockResolvedBefore(Instant cutoff, int limit);
 
+    /**
+     * Open issues that have used up {@code level} times their allowed time, and nobody at that level was
+     * told about this deadline yet. Skips rows that someone else holds.
+     */
+    @Query(nativeQuery = true, value = """
+            select i.id, i.department_id, i.reopen_count
+            from civic_issue i join category c on c.id = i.category_id
+            where i.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')
+              and i.due_at <= :now
+              and i.due_at + make_interval(hours => c.sla_hours * (:level - 1)) <= :now
+              and not exists (
+                select 1 from escalation e
+                where e.issue_id = i.id and e.round = i.reopen_count and e.level = :level and e.reason = 'OVERDUE')
+            order by i.due_at, i.id
+            limit :limit
+            for update of i skip locked
+            """)
+    List<OverdueRow> lockOverdue(Instant now, int level, int limit);
+
+    interface OverdueRow {
+        Long getId();
+        Long getDepartmentId();
+        Integer getReopenCount();
+    }
+
+    @Query(nativeQuery = true, value = """
+            select id from civic_issue
+            where status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS') and id > :after
+            order by id limit :limit for update skip locked
+            """)
+    List<Long> lockOpenAfter(long after, int limit);
+
+    @Query(nativeQuery = true, value = "select ST_Distance(i.location, " + POINT + ")"
+            + " from civic_issue i where i.id = :issueId")
+    double distanceTo(long issueId, double latitude, double longitude);
+
     @Query(nativeQuery = true, value = """
             select n.id as new_issue_id, r.id as resolved_issue_id
             from civic_issue r

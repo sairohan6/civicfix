@@ -12,15 +12,17 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.OptimisticLock;
 import org.hibernate.type.SqlTypes;
 import org.locationtech.jts.geom.Point;
 
 /**
- * One physical problem. Priority columns exist in the table with defaults and are
- * mapped when their milestones need them. There is no public way to change the status: see
- * {@link IssueLifecycleService}.
+ * One physical problem. There is no public way to change the status: see {@link IssueLifecycleService}.
  */
 @Entity
 @Table(name = "civic_issue")
@@ -73,6 +75,16 @@ public class CivicIssue {
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** Zero unless the issue is open. Excluded from the version: a new score does not outdate a screen. */
+    @OptimisticLock(excluded = true)
+    @Column(nullable = false, precision = 5, scale = 2)
+    private BigDecimal priorityScore = BigDecimal.ZERO;
+
+    @OptimisticLock(excluded = true)
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false)
+    private Map<PrioritySignal, BigDecimal> priorityBreakdown = Map.of();
+
     @Version
     private long version;
 
@@ -109,6 +121,24 @@ public class CivicIssue {
 
     Point getLocation() {
         return location;
+    }
+
+    /** Null once the work is finished, because then there is nothing left to put in order. */
+    PriorityView getPriority() {
+        return IssueStatus.OPEN.contains(status) ? PriorityView.of(priorityScore, priorityBreakdown) : null;
+    }
+
+    void updatePriority(long reporters, Instant now) {
+        if (!IssueStatus.OPEN.contains(status)) {
+            priorityScore = BigDecimal.ZERO;
+            priorityBreakdown = Map.of();
+            return;
+        }
+        Instant clockStarted = dueAt.minus(category.sla());
+        PriorityScore score = PriorityScore.of(
+                severity, category.safetyWeight(), reporters, Duration.between(clockStarted, now), category.sla());
+        priorityScore = score.total();
+        priorityBreakdown = score.points();
     }
 
     int getSeverity() {

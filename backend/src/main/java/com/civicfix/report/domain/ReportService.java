@@ -6,6 +6,7 @@ import com.civicfix.common.errors.TooManyRequestsException;
 import com.civicfix.common.paging.Sorting;
 import com.civicfix.issue.domain.IssueService;
 import com.civicfix.issue.domain.IssueSummary;
+import com.civicfix.issue.domain.ReporterCounts;
 import com.civicfix.media.domain.ImageService;
 import com.civicfix.report.data.ReportRepository;
 import com.civicfix.report.data.ReportRepository.ReporterCount;
@@ -25,7 +26,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class ReportService {
+public class ReportService implements ReporterCounts {
 
     private final ReportRepository reports;
     private final ReportWriter writer;
@@ -50,7 +51,7 @@ public class ReportService {
     }
 
     /**
-     * Joins the chosen issue or opens a new one. Priority stays at its default until milestone 6.
+     * Joins the chosen issue or opens a new one.
      *
      * <p>Not transactional itself, because photos are processed first; see {@link ReportWriter}.
      */
@@ -85,6 +86,7 @@ public class ReportService {
     }
 
     /** Different people, by issue. */
+    @Override
     public Map<Long, Long> countReporters(Collection<Long> issueIds) {
         return reports.countReporters(issueIds).stream()
                 .collect(Collectors.toMap(ReporterCount::getIssueId, ReporterCount::getReporters));
