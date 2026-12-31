@@ -1,0 +1,130 @@
+package com.civicfix.review.domain;
+
+import com.civicfix.common.errors.NotFoundException;
+import com.civicfix.identity.domain.Admin;
+import com.civicfix.identity.domain.UserService;
+import com.civicfix.issue.domain.AdminIssue;
+import com.civicfix.issue.domain.IssueAction;
+import com.civicfix.issue.domain.IssueLifecycleService;
+import com.civicfix.issue.domain.IssueService;
+import com.civicfix.issue.domain.IssueStatus;
+import com.civicfix.issue.domain.OpenIssue;
+import com.civicfix.issue.domain.TimelineEntry;
+import com.civicfix.media.domain.ImageService;
+import com.civicfix.media.domain.ReportPhoto;
+import com.civicfix.report.domain.ReportService;
+import com.civicfix.review.domain.IssueDetails.MergeTarget;
+import com.civicfix.review.domain.IssueDetails.ReportView;
+import com.civicfix.review.domain.IssueDetails.WorkerOption;
+import com.civicfix.workforce.domain.AssignmentService;
+import com.civicfix.workforce.domain.StaffService;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The admin's desk. It sits above the other modules because these actions touch several of them, and one
+ * transaction here keeps them in step.
+ */
+@Service
+public class ReviewService {
+
+    private final UserService users;
+    private final IssueService issues;
+    private final IssueLifecycleService lifecycle;
+    private final ReportService reports;
+    private final ImageService images;
+    private final AssignmentService assignments;
+    private final StaffService staff;
+
+    ReviewService(
+            UserService users,
+            IssueService issues,
+            IssueLifecycleService lifecycle,
+            ReportService reports,
+            ImageService images,
+            AssignmentService assignments,
+            StaffService staff) {
+        this.users = users;
+        this.issues = issues;
+        this.lifecycle = lifecycle;
+        this.reports = reports;
+        this.images = images;
+        this.assignments = assignments;
+        this.staff = staff;
+    }
+
+    @Transactional(readOnly = true)
+    public Page<QueueItem> queue(long adminId, Set<IssueStatus> statuses, Long departmentId, Pageable pageable) {
+        Page<AdminIssue> page = issues.queue(users.requireAdmin(adminId), statuses, departmentId, pageable);
+        List<Long> ids = page.stream().map(AdminIssue::id).toList();
+        Map<Long, Long> reporters = reports.countReporters(ids);
+        Map<Long, String> workers = assignments.workerNames(ids);
+        return page.map(i -> new QueueItem(i, reporters.getOrDefault(i.id(), 0L), workers.get(i.id())));
+    }
+
+    @Transactional(readOnly = true)
+    public IssueDetails details(long adminId, long issueId) {
+        Admin admin = users.requireAdmin(adminId);
+        AdminIssue issue = issues.forAdmin(admin, issueId);
+        Set<IssueAction> actions = IssueAction.allowedIn(issue.status());
+        Map<Long, List<ReportPhoto>> photos = images.byReport(issueId);
+        return new IssueDetails(
+                issue,
+                actions,
+                assignments.workerNames(List.of(issueId)).get(issueId),
+                reports.countReporters(List.of(issueId)).getOrDefault(issueId, 0L),
+                reports.ofIssue(issueId).stream()
+                        .map(r -> new ReportView(r.getId(), r.getDescription(), r.getCreatedAt(),
+                                photos.getOrDefault(r.getId(), List.of())))
+                        .toList(),
+                issues.timeline(issueId),
+                actions.contains(IssueAction.MERGE) ? mergeTargets(admin, issueId) : List.of(),
+                actions.contains(IssueAction.ASSIGN)
+                        ? staff.availableWorkers(issue.departmentId()).stream()
+                                .map(w -> new WorkerOption(w.id(), w.fullName(), w.activeTasks())).toList()
+                        : List.of());
+    }
+
+    /** For the people who reported the issue, and its admins. */
+    @Transactional(readOnly = true)
+    public List<TimelineEntry> timeline(long userId, long issueId) {
+        if (!reports.hasReported(userId, issueId) && !issues.canManage(userId, issueId)) {
+            throw new NotFoundException("Issue not found.");
+        }
+        return issues.timeline(issueId);
+    }
+
+    @Transactional
+    public void review(long adminId, long issueId, long version, int severity, Set<Long> approvedPhotoIds) {
+        lifecycle.review(users.requireAdmin(adminId), issueId, version, severity);
+        images.approveExactly(issueId, approvedPhotoIds);
+    }
+
+    @Transactional
+    public void reject(long adminId, long issueId, long version, String reason) {
+        lifecycle.reject(users.requireAdmin(adminId), issueId, version, reason);
+    }
+
+    /** Nothing is deleted: the reports and their photos move to the target. */
+    @Transactional
+    public void merge(long adminId, long issueId, long version, long targetId) {
+        lifecycle.merge(users.requireAdmin(adminId), issueId, version, targetId);
+        reports.moveToIssue(issueId, targetId);
+        images.moveToIssue(issueId, targetId);
+        assignments.endActive(issueId);
+    }
+
+    private List<MergeTarget> mergeTargets(Admin admin, long issueId) {
+        List<OpenIssue> around = issues.openAround(admin, issueId);
+        Map<Long, Long> reporters = reports.countReporters(around.stream().map(OpenIssue::id).toList());
+        return around.stream()
+                .map(i -> new MergeTarget(i.id(), i.category(), i.status(), Math.round(i.distanceM()),
+                        i.createdAt(), reporters.getOrDefault(i.id(), 0L)))
+                .toList();
+    }
+}
