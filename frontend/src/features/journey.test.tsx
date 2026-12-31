@@ -32,6 +32,13 @@ function open(path: string, role: Role, handlers: Record<string, Handler>) {
 const issue = {
   id: 5, version: 3, category: 'Pothole', departmentId: 1, status: 'UNDER_REVIEW', closureReason: null, severity: 2,
   latitude: 17.4, longitude: 78.5, createdAt: '2026-12-30T10:00:00Z', dueAt: '2027-01-02T10:00:00Z', overdue: false, mergedIntoId: null, resolutionRound: 0, reopenCount: 0,
+  priority: {
+    score: 64.08,
+    parts: [
+      { signal: 'SEVERITY', points: 23.33, max: 35 }, { signal: 'SAFETY', points: 20, max: 25 },
+      { signal: 'REPORTERS', points: 10.74, max: 20 }, { signal: 'AGE', points: 10, max: 20 },
+    ],
+  },
 }
 const details = (change: object = {}, issueChange: object = {}) => ({
   issue: { ...issue, ...issueChange },
@@ -47,6 +54,8 @@ const details = (change: object = {}, issueChange: object = {}) => ({
   disputes: [],
   mayBeFailedFixOf: [],
   newReportsNearby: [],
+  escalations: [],
+  repairLocation: null,
   ...change,
 })
 const body = (config: InternalAxiosRequestConfig) => JSON.parse(config.data as string) as unknown
@@ -63,12 +72,15 @@ test('the queue starts with what needs a decision and marks overdue issues', asy
   const user = open('/admin', 'DEPT_ADMIN', {
     '/issues': (config) => {
       queries.push(config.params)
-      const items = [{ issue: { ...issue, overdue: true }, reporters: 2, worker: null, mayBeFailedFixOf: [4], newReportsNearby: [] }]
+      const items = [{ issue: { ...issue, overdue: true }, reporters: 2, worker: null, mayBeFailedFixOf: [4], newReportsNearby: [], escalationLevel: 2, repairLocation: null }]
       return { status: 200, data: { items, page: 0, size: 20, totalItems: 1, totalPages: 1 } }
     },
   })
   expect(await screen.findByRole('link', { name: 'Pothole #5' })).toHaveAttribute('href', '/admin/issues/5')
   expect(screen.getByText(/Overdue since/)).toBeInTheDocument()
+  expect(screen.getByText('Priority 64')).toBeInTheDocument()
+  expect(screen.getByText(/Severity 23.3 \+ Safety risk 20.0 \+ People 10.7 \+ Waiting time 10.0/)).toBeInTheDocument()
+  expect(screen.getByText(/the super admin was told/)).toBeInTheDocument()
   expect(screen.getByText(/A repair may have failed/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'issue #4' })).toHaveAttribute('href', '/admin/issues/4')
   expect(queries[0]).toMatchObject({ status: 'REPORTED,UNDER_REVIEW', page: 0 })
@@ -198,11 +210,16 @@ test('a repair shows its votes and new reports, and its photos can still be appr
     '/issues/5': ok(details({
       actions: [], afterPhotos: [{ id: 40, approved: false }], newReportsNearby: [12],
       votes: { confirmed: 1, voters: 3, closesAt: '2027-01-07T10:00:00Z' },
-    }, { status: 'RESOLVED', resolutionRound: 1 })),
+      escalations: [{ level: 1, reason: 'OVERDUE', at: '2027-01-02T10:01:00Z' }],
+      repairLocation: { distanceM: 2400, accuracyM: 10, far: true },
+    }, { status: 'RESOLVED', resolutionRound: 1, priority: null })),
     '/issues/5/photos': (config) => (sent.push(body(config)), { status: 204 }),
   })
   await loaded()
   expect(screen.getByText(/1 of 3 people have confirmed it/)).toBeInTheDocument()
+  expect(screen.getByText(/added about 2.4 km from the issue/)).toBeInTheDocument()
+  expect(screen.getByText(/the department admin was told/)).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: /^Priority/ })).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'issue #12' })).toBeInTheDocument()
   await user.click(screen.getByRole('checkbox', { name: /photo 1 of the repair/ }))
   await user.click(screen.getByRole('button', { name: 'Save approvals' }))
@@ -213,6 +230,31 @@ test('a repair shows its votes and new reports, and its photos can still be appr
 // The worker
 
 const photo = new File(['x'], 'a.jpg', { type: 'image/jpeg' })
+
+function setLocation(getCurrentPosition: Geolocation['getCurrentPosition'] | undefined) {
+  Object.defineProperty(navigator, 'geolocation', {
+    configurable: true, value: getCurrentPosition && { getCurrentPosition },
+  })
+}
+
+test.each([
+  ['shared', (found: PositionCallback) => found({ coords: { latitude: 17.4, longitude: 78.5, accuracy: 9 } } as GeolocationPosition), '17.4'],
+  ['refused', (_: PositionCallback, refuse?: PositionErrorCallback | null) => refuse?.({ code: 1 } as GeolocationPositionError), null],
+  ['not supported', undefined, null],
+])('a repair can be sent when the location is %s', async (_, locate, latitude) => {
+  setLocation(locate)
+  const resolved: FormData[] = []
+  const user = open('/tasks/5', 'WORKER', {
+    '/worker/tasks': ok([]),
+    '/worker/tasks/5': ok({ issue: { ...issue, status: 'IN_PROGRESS' }, reports: [], disputes: [] }),
+    '/issues/5/resolve': (config) => (resolved.push(config.data as FormData), { status: 204 }),
+  })
+  await user.upload(await screen.findByTestId('photo-input', {}, { timeout: 5000 }), photo)
+  await user.click(await screen.findByRole('button', { name: 'Mark as repaired' }))
+  expect(await screen.findByRole('heading', { name: 'No tasks right now' })).toBeInTheDocument()
+  expect(resolved[0].get('latitude')).toBe(latitude)
+  expect(resolved[0].get('accuracyM')).toBe(latitude && '9')
+})
 
 test('a worker starts a task, needs an after-photo, and hands the repair over', async () => {
   let status = 'ASSIGNED'
@@ -304,4 +346,62 @@ test.each([
   openRepaired(change)
   expect(await screen.findByText(text)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Yes, it is fixed' })).not.toBeInTheDocument()
+})
+
+// Notifications
+
+const message = { id: 1, issueId: 5, type: 'ISSUE_ALERT', message: 'Pothole #5 is overdue.', read: false, createdAt: '2026-12-30T10:00:00Z' }
+
+function openNotifications(items: object[], extra: Record<string, Handler> = {}) {
+  let unread = items.length
+  const read: string[] = []
+  const handler: Handler = (config) => {
+    read.push(config.url ?? '')
+    unread = 0
+    return { status: 204 }
+  }
+  const user = open('/notifications', 'DEPT_ADMIN', {
+    '/notifications': () => ({ status: 200, data: { items: items.map((n) => ({ ...n, read: unread === 0 })), page: 0, totalItems: items.length, totalPages: 1 } }),
+    '/notifications/unread-count': () => ({ status: 200, data: { unread } }),
+    '/notifications/1/read': handler,
+    '/notifications/read-all': handler,
+    '/issues/5': ok(details()),
+    ...extra,
+  })
+  return { user, read }
+}
+// The phone bar and the sidebar are both in the page; a real screen shows only one of them.
+const bells = (name: string) => screen.findAllByRole('link', { name })
+
+test('opening a notification marks it as read, updates the count and shows the issue', async () => {
+  const { user, read } = openNotifications([message])
+  expect(await bells('Notifications, 1 unread')).toHaveLength(2)
+  await user.click(await screen.findByRole('link', { name: /Unread: ?Pothole #5 is overdue/ }))
+  await loaded()
+  expect(read).toEqual(['/notifications/1/read'])
+  expect(await bells('Notifications')).toHaveLength(2)
+})
+
+test('all notifications can be marked as read', async () => {
+  const { user, read } = openNotifications([message])
+  await user.click(await screen.findByRole('button', { name: 'Mark all as read' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument())
+  expect(read).toEqual(['/notifications/read-all'])
+  expect(await bells('Notifications')).toHaveLength(2)
+})
+
+test('an empty notification page says what will appear', async () => {
+  openNotifications([])
+  expect(await screen.findByRole('heading', { name: 'No notifications yet' })).toBeInTheDocument()
+})
+
+test('a failed notification page can be tried again', async () => {
+  let works = false
+  const { user } = openNotifications([message], {
+    '/notifications': () => (works ? { status: 200, data: { items: [message], page: 0, totalItems: 1, totalPages: 1 } } : { status: 500 }),
+  })
+  await screen.findByRole('heading', { name: 'Your notifications did not load' })
+  works = true
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText('Pothole #5 is overdue.')).toBeInTheDocument()
 })
