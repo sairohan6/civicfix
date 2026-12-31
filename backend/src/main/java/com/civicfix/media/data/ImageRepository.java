@@ -13,11 +13,18 @@ public interface ImageRepository extends JpaRepository<Image, Long> {
 
     List<Image> findByReportIdInOrderById(Collection<Long> reportIds);
 
+    List<Image> findByIssueIdInAndPubliclyVisibleTrueOrderById(Collection<Long> issueIds);
+
+    List<Image> findByIssueIdAndKindInOrderById(Long issueId, Collection<ImageKind> kinds);
+
     List<Image> findByIssueIdAndKindOrderById(Long issueId, ImageKind kind);
 
     @Modifying
-    @Query("update Image i set i.issueId = :targetId where i.issueId = :issueId")
-    void moveToIssue(long issueId, long targetId);
+    @Query("""
+            update Image i set i.issueId = :targetId
+            where i.issueId = :issueId and i.kind = com.civicfix.media.domain.ImageKind.REPORT
+            """)
+    void moveReportPhotos(long issueId, long targetId);
 
     @Query("select i.storageKey from Image i where i.storageKey in :keys")
     Set<String> findExistingKeys(Collection<String> keys);

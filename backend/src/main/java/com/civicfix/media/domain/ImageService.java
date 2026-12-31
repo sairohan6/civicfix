@@ -28,6 +28,7 @@ public class ImageService {
     private final ImageStorage storage;
     private final PhotoProcessor processor;
     private final IssueService issues;
+    private final List<PhotoAccess> access;
     private final Clock clock;
 
     ImageService(
@@ -35,11 +36,13 @@ public class ImageService {
             ImageStorage storage,
             PhotoProcessor processor,
             IssueService issues,
+            List<PhotoAccess> access,
             Clock clock) {
         this.images = images;
         this.storage = storage;
         this.processor = processor;
         this.issues = issues;
+        this.access = access;
         this.clock = clock;
     }
 
@@ -69,35 +72,79 @@ public class ImageService {
     }
 
     /** The issue's report photos, by report. */
-    public Map<Long, List<ReportPhoto>> byReport(long issueId) {
+    public Map<Long, List<IssuePhoto>> byReport(long issueId) {
         return images.findByIssueIdAndKindOrderById(issueId, ImageKind.REPORT).stream()
                 .collect(Collectors.groupingBy(Image::getReportId, Collectors.mapping(
-                        i -> new ReportPhoto(i.getId(), i.isPubliclyVisible()), Collectors.toList())));
+                        i -> new IssuePhoto(i.getId(), i.isPubliclyVisible()), Collectors.toList())));
     }
 
-    /** Approves these report photos of the issue and no others, so an approval can also be taken back. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void attachToRound(List<String> storageKeys, long issueId, long uploadedBy, ImageKind kind, int round) {
+        images.saveAll(storageKeys.stream()
+                .map(key -> Image.ofRound(issueId, uploadedBy, kind, round, key, clock.instant()))
+                .toList());
+    }
+
+    public List<Long> idsOfRound(long issueId, ImageKind kind, int round) {
+        return idsByRound(issueId, kind).getOrDefault(round, List.of());
+    }
+
+    public Map<Integer, List<Long>> idsByRound(long issueId, ImageKind kind) {
+        return images.findByIssueIdAndKindOrderById(issueId, kind).stream()
+                .collect(Collectors.groupingBy(
+                        Image::getResolutionRound, Collectors.mapping(Image::getId, Collectors.toList())));
+    }
+
+    /** Photos of the finished work, for the admin to approve. */
+    public List<IssuePhoto> afterPhotos(long issueId, int round) {
+        return images.findByIssueIdAndKindOrderById(issueId, ImageKind.AFTER).stream()
+                .filter(i -> i.getResolutionRound() == round)
+                .map(i -> new IssuePhoto(i.getId(), i.isPubliclyVisible())).toList();
+    }
+
+    /** Approved photos by issue. Callers must leave out issues that are not public. */
+    public Map<Long, List<PublicPhoto>> approved(Collection<Long> issueIds) {
+        return images.findByIssueIdInAndPubliclyVisibleTrueOrderById(issueIds).stream()
+                .collect(Collectors.groupingBy(Image::getIssueId, Collectors.mapping(
+                        i -> new PublicPhoto(i.getId(), i.getKind(), i.getResolutionRound()), Collectors.toList())));
+    }
+
+    /** An unapproved photo gives the same answer as a missing one. */
+    public byte[] loadPublic(long imageId) {
+        Image image = images.findById(imageId)
+                .filter(i -> i.isPubliclyVisible() && issues.isPublic(i.getIssueId()))
+                .orElseThrow(() -> new NotFoundException("Photo not found."));
+        return storage.read(image.getStorageKey());
+    }
+
+    /**
+     * Approves these photos of the issue and no others, so an approval can also be taken back. Dispute
+     * photos are for the team and never become public.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void approveExactly(long issueId, Set<Long> photoIds) {
-        List<Image> photos = images.findByIssueIdAndKindOrderById(issueId, ImageKind.REPORT);
+        List<Image> photos =
+                images.findByIssueIdAndKindInOrderById(issueId, List.of(ImageKind.REPORT, ImageKind.AFTER));
         if (!photos.stream().map(Image::getId).collect(Collectors.toSet()).containsAll(photoIds)) {
             throw new InvalidFieldException("approvedPhotoIds", "A photo does not belong to this issue.");
         }
         photos.forEach(photo -> photo.setPubliclyVisible(photoIds.contains(photo.getId())));
     }
 
-    /** Part of a merge, see ReviewService. */
+    /** Part of a merge, see ReviewService. Photos of earlier repairs stay with the issue they belong to. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void moveToIssue(long issueId, long targetId) {
-        images.moveToIssue(issueId, targetId);
+    public void moveReportPhotos(long issueId, long targetId) {
+        images.moveReportPhotos(issueId, targetId);
     }
 
     /**
-     * For the uploader and the admins of the issue's department. Workers follow in milestone 5.
+     * For the uploader, the issue's admins, and whoever a {@link PhotoAccess} rule lets in.
      * Someone else's photo gives the same answer as a missing one, so ids cannot be probed.
      */
     public byte[] load(long imageId, long userId) {
         Image image = images.findById(imageId)
-                .filter(i -> i.getUploadedBy() == userId || issues.canManage(userId, i.getIssueId()))
+                .filter(i -> i.getUploadedBy() == userId || issues.canManage(userId, i.getIssueId())
+                        || access.stream().anyMatch(a -> a.allows(userId, i.getIssueId(), i.getKind())))
                 .orElseThrow(() -> new NotFoundException("Photo not found."));
         return storage.read(image.getStorageKey());
     }
