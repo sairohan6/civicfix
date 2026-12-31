@@ -53,13 +53,13 @@ Headline metric: **verified resolution rate** = issues closed as `CITIZEN_VERIFI
 
 | Area | Target |
 |---|---|
-| Latency | p95 under 300 ms for nearby search with 100,000 seeded issues, measured on a stated machine |
+| Latency | p95 under 300 ms for nearby search with 100,000 seeded issues, measured on a stated machine. The public map, the admin queue and the dashboard use the same limit. Measured: see `PERFORMANCE.md` |
 | Correctness | No lost transitions or double assignment under concurrent requests, proven by tests |
 | Privacy | Public endpoints never return reporter identity; image metadata is stripped |
 | Recovery | Nightly database backup, with one restore actually rehearsed |
 | Usability | Reporting works on a 360 px wide phone |
 
-These are targets, not results. Put numbers on a resume only after measuring them.
+These are targets, not results; only latency has been measured so far. Put numbers on a resume only after measuring them.
 
 ## 5. Roles and use cases
 
@@ -373,7 +373,7 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | GET /reports/mine | signed in | Own reports with issue status |
 | GET /images/{id} | uploader, issue's admins, its current worker; after-photos also its reporters | One private photo |
 | GET /public/photos/{id} | public | One approved photo of an issue that is on the public map |
-| GET /public/issues?bbox&category&status | public | Map data: no identities or descriptions, only approved photos, and points rounded to about 11 m. Rejected and merged issues are hidden |
+| GET /public/issues?bbox&category&status | public | Map data: no identities or descriptions, only approved photos, and points rounded to about 11 m. Rejected and merged issues are hidden. Above 500 issues it returns the newest 20 and counts for a grid of 6 by 5 cells, so that nothing is left out silently |
 | GET /issues/{id} | issue's admins | Details, without reporter names, and the actions its status allows |
 | GET /issues/{id}/timeline | its reporters and admins | Status history, without saying who acted |
 | GET /issues?status&departmentId | admin | Work queue, highest priority first, with the reasons for each score |
@@ -389,7 +389,7 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | GET, POST /issues/{id}/verification | reporter | The repair and its votes; confirm, or dispute with photo. Sends the `round` it judges |
 | GET /notifications, GET /notifications/unread-count | signed in | Own notifications, newest first; how many are unread |
 | POST /notifications/{id}/read, POST /notifications/read-all | signed in | Mark own notifications as read |
-| GET /analytics/summary | admin | Dashboard numbers |
+| GET /analytics/summary | admin | Dashboard numbers: own department, or all for a super admin. The rate and the median are null below 10 closed (or verified) issues |
 | GET /admin/users, POST /admin/users/role | admin | Staff list; give or remove a role by email |
 | GET /admin/departments | admin | List departments |
 | Changing /admin/departments and /admin/categories | super admin | **Not built yet** |
@@ -485,7 +485,7 @@ Eight milestones, worked through in order. Each one ships a usable slice **with 
 4. **Review, reject, merge, assign.** Done when: an admin can process a queue. **Built**, except moving an issue to another department and editing departments and categories.
 5. **Worker flow, resolve, verification, reopening.** Done when: full lifecycle works end to end. **Built.**
 6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action. **Built.**
-7. **Dashboard, public map, load test.** Done when: Section 4 targets are measured and written down.
+7. **Dashboard, public map, load test.** Done when: Section 4 targets are measured and written down. **Built;** results in `PERFORMANCE.md`.
 8. **Deploy, backup and restore, pilot.** Done when: ten real people have used it.
 
 If scope has to shrink, cut in this order: dashboard charts, transfer, priority breakdown UI. Never cut verification or the concurrency tests; they are the point of the project.
@@ -512,4 +512,4 @@ If scope has to shrink, cut in this order: dashboard charts, transfer, priority 
 2. Is the 7-day verification window right for that place?
 3. Should workers be allowed to decline an assignment?
 
-None of these blocks milestones 1 to 6.
+The first one blocks the pilot in milestone 8. The others do not block anything.
