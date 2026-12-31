@@ -222,6 +222,65 @@ class AuthApiTest {
     }
 
     @Test
+    void aDisabledAccountIsSignedOutAtOnce() throws Exception {
+        register(email);
+        var session = login();
+        String token = json(session, "$.accessToken");
+        assertThat(getWith(token).getStatus()).isEqualTo(404);
+
+        jdbc.sql("update app_user set enabled = false where email = ?").param(email).update();
+        assertThat(getWith(token).getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void aNewPasswordEndsEveryOtherSessionButNotThisOne() throws Exception {
+        register(email);
+        var phone = login();
+        var laptop = login();
+        String laptopToken = json(laptop, "$.accessToken");
+
+        assertThat(changePassword(laptopToken, "wrong password", "a new password").getStatus()).isEqualTo(400);
+        var changed = changePassword(laptopToken, PASSWORD, "a new password");
+        assertThat(changed.getStatus()).isEqualTo(200);
+
+        assertThat(getWith(json(phone, "$.accessToken")).getStatus()).isEqualTo(401);
+        assertThat(getWith(laptopToken).getStatus()).isEqualTo(401);
+        // The phone still sends its old cookie. That is not a thief, so the laptop stays signed in.
+        assertThat(refresh(phone.getCookie(COOKIE)).getStatus()).isEqualTo(401);
+        assertThat(getWith(json(changed, "$.accessToken")).getStatus()).isEqualTo(404);
+        assertThat(refresh(changed.getCookie(COOKIE)).getStatus()).isEqualTo(200);
+        assertThat(login().getStatus()).isEqualTo(401);
+        assertThat(login(email, "a new password").getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void guessingTheCurrentPasswordIsLimited() throws Exception {
+        register(email);
+        String token = json(login(), "$.accessToken");
+        for (int i = 0; i < 5; i++) {
+            assertThat(changePassword(token, "wrong password", "a new password").getStatus()).isEqualTo(400);
+        }
+        assertThat(changePassword(token, PASSWORD, "a new password").getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    void theNameCanBeChanged() throws Exception {
+        register(email);
+        String token = json(login(), "$.accessToken");
+        var renamed = perform(post("/api/v1/account/name").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"fullName\":\"  Asha Rao \"}"));
+        assertThat(this.<String>json(renamed, "$.fullName")).isEqualTo("Asha Rao");
+        assertThat(this.<String>json(login(), "$.user.fullName")).isEqualTo("Asha Rao");
+        assertThat(perform(post("/api/v1/account/name")).getStatus()).isEqualTo(401);
+    }
+
+    private MockHttpServletResponse changePassword(String token, String current, String replacement) throws Exception {
+        return perform(post("/api/v1/account/password").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"%s\",\"newPassword\":\"%s\"}".formatted(current, replacement)));
+    }
+
+    @Test
     void healthIsPublic() throws Exception {
         assertThat(perform(get("/actuator/health")).getStatus()).isEqualTo(200);
     }

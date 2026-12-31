@@ -1,18 +1,17 @@
 package com.civicfix.identity.domain;
 
+import com.civicfix.common.Hashes;
 import com.civicfix.common.errors.ConflictException;
+import com.civicfix.common.errors.InvalidFieldException;
 import com.civicfix.common.errors.UnauthorizedException;
 import com.civicfix.common.security.AuthProperties;
+import com.civicfix.common.security.CurrentUser;
 import com.civicfix.identity.data.AppUserRepository;
 import com.civicfix.identity.data.RefreshTokenRepository;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -24,6 +23,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class AuthService {
@@ -38,6 +38,7 @@ public class AuthService {
     private final JwtEncoder jwtEncoder;
     private final LoginAttemptLimiter limiter;
     private final AuthProperties properties;
+    private final TransactionTemplate transaction;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
     private final String dummyHash;
@@ -49,6 +50,7 @@ public class AuthService {
             JwtEncoder jwtEncoder,
             LoginAttemptLimiter limiter,
             AuthProperties properties,
+            TransactionTemplate transaction,
             Clock clock) {
         this.users = users;
         this.refreshTokens = refreshTokens;
@@ -56,6 +58,7 @@ public class AuthService {
         this.jwtEncoder = jwtEncoder;
         this.limiter = limiter;
         this.properties = properties;
+        this.transaction = transaction;
         this.clock = clock;
         this.dummyHash = passwordEncoder.encode("no-such-user");
     }
@@ -79,23 +82,53 @@ public class AuthService {
         }
     }
 
-    @Transactional
+    /** Checking a password is slow on purpose, so no database connection is held meanwhile. */
     public Session login(String email, String password, String ip) {
         String normalized = normalize(email);
-        limiter.check(normalized, ip);
+        limiter.begin(normalized, ip);
 
         Optional<AppUser> found = users.findByEmail(normalized);
         // Hash even for an unknown email, so response time does not reveal which emails exist.
         boolean matches = passwordEncoder.matches(password, found.map(AppUser::getPasswordHash).orElse(dummyHash));
         if (found.isEmpty() || !matches || !found.get().isEnabled()) {
-            limiter.recordFailure(normalized, ip);
             throw new UnauthorizedException(BAD_CREDENTIALS);
         }
 
-        limiter.recordSuccess(normalized, ip);
-        AppUser user = found.get();
-        refreshTokens.deleteExpiredForUser(user.getId(), clock.instant());
-        return startSession(user);
+        limiter.succeeded(normalized, ip);
+        return transaction.execute(tx -> {
+            // Read again: the account may have been disabled while the password was checked.
+            AppUser user = users.findById(found.get().getId()).filter(AppUser::isEnabled)
+                    .orElseThrow(() -> new UnauthorizedException(BAD_CREDENTIALS));
+            refreshTokens.deleteExpiredForUser(user.getId(), clock.instant());
+            return startSession(user);
+        });
+    }
+
+    /**
+     * Ends every session of the user and starts a new one for the caller. The current password is
+     * needed, so that a phone left unlocked is not enough, and wrong ones count like failed logins.
+     */
+    public Session changePassword(long userId, String current, String replacement, String ip) {
+        AppUser found = users.findById(userId).orElseThrow();
+        limiter.begin(found.getEmail(), ip);
+        if (!passwordEncoder.matches(current, found.getPasswordHash())) {
+            throw new InvalidFieldException("currentPassword", "This is not your current password.");
+        }
+        limiter.succeeded(found.getEmail(), ip);
+        String hash = passwordEncoder.encode(replacement);
+        return transaction.execute(tx -> {
+            AppUser user = users.findForUpdate(userId).orElseThrow();
+            if (!user.isEnabled() || !user.getPasswordHash().equals(found.getPasswordHash())) {
+                throw new ConflictException("Your account was changed at the same time. Try again.");
+            }
+            user.changePassword(hash);
+            Session session = startSession(user);
+            users.flush();
+            // Deleted, not revoked: another browser that still sends its old token must not look like a
+            // thief, which would end this new session too.
+            refreshTokens.deleteOthers(userId, Hashes.sha256(session.refreshToken()));
+            return session;
+        });
     }
 
     /**
@@ -107,7 +140,7 @@ public class AuthService {
     @Transactional(noRollbackFor = UnauthorizedException.class)
     public Session refresh(String rawToken) {
         Instant now = clock.instant();
-        RefreshToken token = refreshTokens.findForUpdate(hash(rawToken))
+        RefreshToken token = refreshTokens.findForUpdate(Hashes.sha256(rawToken))
                 .orElseThrow(() -> new UnauthorizedException(SESSION_ENDED));
         if (token.isRevoked()) {
             refreshTokens.revokeAllForUser(token.getUserId(), now);
@@ -125,7 +158,7 @@ public class AuthService {
 
     @Transactional
     public void logout(String rawToken) {
-        refreshTokens.findForUpdate(hash(rawToken)).ifPresent(token -> token.revoke(clock.instant()));
+        refreshTokens.findForUpdate(Hashes.sha256(rawToken)).ifPresent(token -> token.revoke(clock.instant()));
     }
 
     private Session startSession(AppUser user) {
@@ -133,7 +166,8 @@ public class AuthService {
         random.nextBytes(bytes);
         String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         refreshTokens.save(new RefreshToken(
-                user.getId(), hash(rawToken), clock.instant().plus(properties.refreshTokenTtl())));
+                // A fast hash is enough: the token is 256 random bits, so it cannot be guessed like a password.
+                user.getId(), Hashes.sha256(rawToken), clock.instant().plus(properties.refreshTokenTtl())));
         return new Session(user, accessToken(user), properties.accessTokenTtl(), rawToken);
     }
 
@@ -145,6 +179,7 @@ public class AuthService {
                 .issuedAt(now)
                 .expiresAt(now.plus(properties.accessTokenTtl()))
                 .claim("role", user.getRole().name())
+                .claim(CurrentUser.SESSION_VERSION, user.getSessionVersion())
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
@@ -152,15 +187,5 @@ public class AuthService {
 
     private static String normalize(String email) {
         return email.strip().toLowerCase(Locale.ROOT);
-    }
-
-    /** A fast hash is enough here: the token is 256 random bits, so it cannot be guessed like a password. */
-    private static String hash(String rawToken) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(rawToken.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

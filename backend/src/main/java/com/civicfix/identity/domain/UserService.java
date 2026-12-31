@@ -1,6 +1,9 @@
 package com.civicfix.identity.domain;
 
+import com.civicfix.common.security.AccountCheck;
 import com.civicfix.identity.data.AppUserRepository;
+import com.civicfix.identity.data.RefreshTokenRepository;
+import java.time.Clock;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -13,12 +16,38 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Who a user is right now, according to the database. A token can be 15 minutes out of date. */
 @Service
-public class UserService {
+public class UserService implements AccountCheck {
 
     private final AppUserRepository users;
+    private final RefreshTokenRepository refreshTokens;
+    private final Clock clock;
 
-    UserService(AppUserRepository users) {
+    UserService(AppUserRepository users, RefreshTokenRepository refreshTokens, Clock clock) {
         this.users = users;
+        this.refreshTokens = refreshTokens;
+        this.clock = clock;
+    }
+
+    @Override
+    public boolean isCurrent(long userId, long sessionVersion) {
+        return users.existsByIdAndEnabledTrueAndSessionVersion(userId, Math.toIntExact(sessionVersion));
+    }
+
+    @Transactional
+    public AppUser rename(long userId, String fullName) {
+        AppUser user = users.findForUpdate(userId).orElseThrow();
+        user.rename(fullName.strip());
+        return user;
+    }
+
+    /** Disabling signs the person out everywhere. The caller has checked who may do this. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void setEnabled(AppUser user, boolean enabled) {
+        user.setEnabled(enabled);
+        if (!enabled) {
+            users.flush(); // The next statement empties Hibernate's memory.
+            refreshTokens.revokeAllForUser(user.getId(), clock.instant());
+        }
     }
 
     public Admin requireAdmin(long userId) {
@@ -56,13 +85,13 @@ public class UserService {
         return users.findEnabledIds(Role.SUPER_ADMIN, null);
     }
 
-    /** Without a department: the staff of all of them. */
+    /** Without a department: the staff of all of them, and every disabled account. */
     public List<AppUser> staff(Long departmentId) {
-        return users.findStaff(departmentId);
+        return departmentId == null ? users.findAllStaffAndDisabled() : users.findStaff(departmentId);
     }
 
-    public List<AppUser> availableWorkers(long departmentId) {
-        return users.findByRoleAndDepartmentIdAndEnabledTrueAndAvailableTrueOrderByFullName(
+    public List<AppUser> enabledWorkers(long departmentId) {
+        return users.findByRoleAndDepartmentIdAndEnabledTrueOrderByFullName(
                 Role.WORKER, departmentId);
     }
 

@@ -1,74 +1,80 @@
 package com.civicfix.identity.domain;
 
+import com.civicfix.common.Hashes;
 import com.civicfix.common.errors.TooManyRequestsException;
 import com.civicfix.common.security.AuthProperties;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.time.ZoneOffset;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Counts failed logins in a fixed window, per IP and per account from that IP. Keying the account
+ * Limits failed logins in a fixed window, per IP and per account from that IP. Keying the account
  * counter by IP as well means a stranger cannot lock someone out by guessing wrong on purpose.
  *
- * <p>Held in memory: correct for the single instance in the MVP, and reset by a restart.
+ * <p>An attempt is counted before the password is checked and taken back if it was right. Checking first
+ * and counting later would let many guesses sent at the same moment all pass the check. The counts are
+ * in the database, so all copies of the application share them.
  */
 @Component
 class LoginAttemptLimiter {
 
-    private static final int PURGE_ABOVE = 10_000;
-
     private record Window(int failures, Instant endsAt) {}
 
-    private final Map<String, Window> windows = new ConcurrentHashMap<>();
+    private final JdbcClient jdbc;
     private final AuthProperties properties;
     private final Clock clock;
 
-    LoginAttemptLimiter(AuthProperties properties, Clock clock) {
+    LoginAttemptLimiter(JdbcClient jdbc, AuthProperties properties, Clock clock) {
+        this.jdbc = jdbc;
         this.properties = properties;
         this.clock = clock;
     }
 
-    void check(String email, String ip) {
-        checkKey(accountKey(email, ip), properties.maxFailuresPerAccount());
-        checkKey(ipKey(ip), properties.maxFailuresPerIp());
+    /** Must not run inside a transaction that a wrong password rolls back. */
+    void begin(String email, String ip) {
+        count(accountKey(email, ip), properties.maxFailuresPerAccount());
+        count(ipKey(ip), properties.maxFailuresPerIp());
     }
 
-    void recordFailure(String email, String ip) {
+    void succeeded(String email, String ip) {
+        jdbc.sql("delete from login_attempt where key = ?").param(accountKey(email, ip)).update();
+        jdbc.sql("update login_attempt set failures = failures - 1 where key = ? and failures > 0")
+                .param(ipKey(ip)).update();
+    }
+
+    @Scheduled(cron = "0 15 * * * *")
+    void deleteOld() {
+        jdbc.sql("delete from login_attempt where ends_at < ?").param(clock.instant().atOffset(ZoneOffset.UTC)).update();
+    }
+
+    /** One statement: PostgreSQL locks the row, so attempts at the same moment get different numbers. */
+    private void count(String key, int max) {
         Instant now = clock.instant();
-        if (windows.size() > PURGE_ABOVE) {
-            windows.values().removeIf(w -> !now.isBefore(w.endsAt()));
-        }
-        increment(accountKey(email, ip), now);
-        increment(ipKey(ip), now);
-    }
-
-    void recordSuccess(String email, String ip) {
-        windows.remove(accountKey(email, ip));
-    }
-
-    private void checkKey(String key, int max) {
-        Window window = windows.get(key);
-        Instant now = clock.instant();
-        if (window != null && now.isBefore(window.endsAt()) && window.failures() >= max) {
+        Window window = jdbc.sql("""
+                insert into login_attempt as a (key, failures, ends_at) values (:key, 1, :endsAt)
+                on conflict (key) do update set
+                  failures = case when a.ends_at <= :now then 1 else a.failures + 1 end,
+                  ends_at = case when a.ends_at <= :now then excluded.ends_at else a.ends_at end
+                returning failures, ends_at
+                """)
+                .param("key", key).param("now", now.atOffset(ZoneOffset.UTC))
+                .param("endsAt", now.plus(properties.loginWindow()).atOffset(ZoneOffset.UTC))
+                .query((row, n) -> new Window(row.getInt(1), row.getTimestamp(2).toInstant())).single();
+        if (window.failures() > max) {
             throw new TooManyRequestsException(
                     "Too many failed sign-ins. Try again later.", Duration.between(now, window.endsAt()));
         }
     }
 
-    private void increment(String key, Instant now) {
-        windows.compute(key, (k, w) -> w == null || !now.isBefore(w.endsAt())
-                ? new Window(1, now.plus(properties.loginWindow()))
-                : new Window(w.failures() + 1, w.endsAt()));
-    }
-
     private static String accountKey(String email, String ip) {
-        return "account:" + ip + ":" + email;
+        return Hashes.sha256("account:" + ip + ":" + email);
     }
 
     private static String ipKey(String ip) {
-        return "ip:" + ip;
+        return Hashes.sha256("ip:" + ip);
     }
 }

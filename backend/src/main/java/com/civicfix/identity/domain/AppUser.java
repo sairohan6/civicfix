@@ -34,10 +34,11 @@ public class AppUser {
     private Long departmentId;
 
     @Column(nullable = false)
-    private boolean available = true;
-
-    @Column(nullable = false)
     private boolean enabled = true;
+
+    /** Part of every access token. A higher number ends all sessions of the user at once. */
+    @Column(nullable = false)
+    private int sessionVersion;
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
@@ -79,10 +80,6 @@ public class AppUser {
         return departmentId;
     }
 
-    public boolean isAvailable() {
-        return available;
-    }
-
     /** Only through {@link UserService}. The table checks that staff have a department and others do not. */
     void changeRole(Role role, Long departmentId) {
         this.role = role;
@@ -91,5 +88,30 @@ public class AppUser {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    int getSessionVersion() {
+        return sessionVersion;
+    }
+
+    void rename(String fullName) {
+        this.fullName = fullName;
+    }
+
+    void changePassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+        endSessions();
+    }
+
+    void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+        if (!enabled) {
+            endSessions();
+        }
+    }
+
+    /** The caller also revokes the refresh tokens. */
+    private void endSessions() {
+        sessionVersion++;
     }
 }
