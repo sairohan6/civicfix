@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -109,7 +110,7 @@ class DuplicateGuardTest {
     }
 
     @Test
-    @DisplayName("a second submission in the category waits until the first transaction ends")
+    @DisplayName("a second submission at the same place waits until the first transaction ends")
     void sameCategoryWaits() throws Exception {
         try (OpenSubmission first = new OpenSubmission(pothole)) {
             Future<Result> second = pool.submit(() -> client.report(client.citizen(), pothole, LAT, LNG));
@@ -119,6 +120,38 @@ class DuplicateGuardTest {
             first.close();
             assertThat(second.get(10, TimeUnit.SECONDS).status()).isEqualTo(201);
         }
+    }
+
+    @Test
+    @DisplayName("a second submission a little further on waits too")
+    void neighboursWait() throws Exception {
+        try (OpenSubmission first = new OpenSubmission(pothole)) {
+            // 450 m west, so it stands in another map square.
+            Future<Result> second = pool.submit(() -> client.report(client.citizen(), pothole, LAT, LNG - 0.0042));
+            Thread.sleep(Duration.ofSeconds(1));
+            assertThat(second.isDone()).as("finished while the first transaction was still open").isFalse();
+
+            first.close();
+            assertThat(second.get(10, TimeUnit.SECONDS).status()).isEqualTo(201);
+        }
+    }
+
+    @Test
+    @DisplayName("a submission in another part of town does not wait")
+    void otherPlaceDoesNotWait() throws Exception {
+        try (OpenSubmission first = new OpenSubmission(pothole)) {
+            Future<Result> other = pool.submit(() -> client.report(client.citizen(), pothole, LAT + 0.03, LNG));
+            assertThat(other.get(10, TimeUnit.SECONDS).status()).isEqualTo(201);
+        }
+    }
+
+    @Test
+    @DisplayName("many people on a line of overlapping squares never block each other for good")
+    void overlappingSquaresDoNotDeadlock() throws Exception {
+        AtomicInteger next = new AtomicInteger();
+        List<Result> results = together(12,
+                () -> client.report(client.citizen(), pothole, LAT, LNG + 0.002 * next.getAndIncrement()));
+        assertThat(results).allSatisfy(r -> assertThat(r.status()).isEqualTo(201));
     }
 
     @Test
