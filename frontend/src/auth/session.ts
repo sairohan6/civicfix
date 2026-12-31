@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Credentials } from '../api/auth'
-import type { User } from '../api/client'
+import type { Session, User } from '../api/client'
 
 export interface SessionState {
   /** `restoring` while the refresh cookie is being tried after a page load. */
@@ -8,6 +8,11 @@ export interface SessionState {
   user: User | null
   signIn: (credentials: Credentials) => Promise<void>
   signOut: () => Promise<void>
+  /** After a password change, which ends the old session and answers with a new one. */
+  adopt: (session: Session) => void
+  updateUser: (user: User) => void
+  /** From the last visit, before the cookie has been tried. Only for choosing what to draw first. */
+  wasSignedIn: boolean
 }
 
 export const SessionContext = createContext<SessionState | null>(null)
