@@ -1,4 +1,5 @@
 import type { Dispute, StaffIssue } from './admin'
+import type { Place } from '../features/worker/place'
 import { api } from './client'
 
 export interface TaskDetails {
@@ -20,9 +21,14 @@ export async function startTask({ id, version }: StaffIssue) {
   await api.post(`/issues/${id}/start`, { version })
 }
 
-export async function resolveTask({ id, version }: StaffIssue, photos: File[]) {
+export async function resolveTask({ id, version }: StaffIssue, photos: File[], place: Place | null) {
   const form = new FormData()
   form.set('version', String(version))
   for (const photo of photos) form.append('photos', photo)
+  if (place) {
+    form.set('latitude', String(place.latitude))
+    form.set('longitude', String(place.longitude))
+    form.set('accuracyM', String(place.accuracyM))
+  }
   await api.post(`/issues/${id}/resolve`, form)
 }
