@@ -27,6 +27,8 @@ export interface PublicIssue {
   latitude: number
   longitude: number
   reportedAt: string
+  /** Only photos that an admin approved. */
+  photos: { id: number; afterRepair: boolean }[]
 }
 
 export interface PublicIssues {
@@ -47,6 +49,8 @@ export async function getNearbyIssues(
   const params = { categoryId, lat: place.latitude, lng: place.longitude }
   return (await api.get<NearbyGroups>('/issues/nearby', { params, signal })).data
 }
+
+export const publicPhotoUrl = (id: number) => `/api/v1/public/photos/${id}`
 
 export async function getPublicIssues(query: MapQuery, signal?: AbortSignal): Promise<PublicIssues> {
   return (await api.get<PublicIssues>('/public/issues', { params: query, signal })).data

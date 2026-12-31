@@ -2,7 +2,7 @@ import type { Map as LeafletMap } from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useCallback, useEffect, useState } from 'react'
 import { MapContainer, Marker, Popup, TileLayer, useMapEvents, ZoomControl } from 'react-leaflet'
-import { getPublicIssues, type PublicIssue, type PublicIssues } from '../../api/issues'
+import { getPublicIssues, publicPhotoUrl, type PublicIssue, type PublicIssues } from '../../api/issues'
 import { toProblem } from '../../api/problem'
 import { getCategories, type Category } from '../../api/reports'
 import { Button } from '../../components/Button'
@@ -71,7 +71,7 @@ export function MapPage() {
   return (
     <div className="mx-auto max-w-5xl px-5 py-6 lg:px-10 lg:py-10">
       <PageHeader title="Problem map">
-        <p>Places are approximate, and names, descriptions and photos are not shown.</p>
+        <p>Places are approximate. Names and descriptions are never shown, and photos only after an admin has checked them.</p>
       </PageHeader>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <Select label="Category" value={category} onChange={(event) => setCategory(event.target.value)}>
@@ -154,6 +154,21 @@ function Summary({ issue }: { issue: PublicIssue }) {
       <h3 className="font-semibold">{issue.category}</h3>
       <div className="mt-1.5"><StatusBadge status={issue.status} closureReason={issue.closureReason} /></div>
       <div className="mt-1.5 text-caption text-muted">Reported on {formatDate(issue.reportedAt)}</div>
+      {issue.photos.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-2">
+          {issue.photos.map(({ id, afterRepair }) => {
+            const when = afterRepair ? 'After' : 'Before'
+            return (
+              <li key={id}>
+                <a href={publicPhotoUrl(id)} target="_blank" rel="noreferrer" aria-label={`${when} photo of ${issue.category}, opens in a new tab`}>
+                  <img src={publicPhotoUrl(id)} alt="" loading="lazy" className="size-20 rounded-lg border border-line object-cover" />
+                </a>
+                <span className="text-caption text-muted">{when}</span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </div>
   )
 }
