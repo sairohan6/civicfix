@@ -22,6 +22,8 @@ import { useToast } from '../../components/toast'
 import { PlaceMap } from '../map/PlaceMap'
 import { ReportPhoto } from '../report/ReportPhoto'
 import { FailedFixHint } from './FailedFixHint'
+import { FarRepairWarning } from './FarRepairWarning'
+import { PriorityParts } from './Priority'
 
 export function IssuePage() {
   const id = Number(useParams().id)
@@ -74,6 +76,7 @@ function Issue({ details, reload }: { details: IssueDetails; reload: () => void 
         {worker && <span className="text-muted">With {worker}</span>}
       </div>
       <FailedFixHint mayBeFailedFixOf={details.mayBeFailedFixOf} newReportsNearby={details.newReportsNearby} />
+      <FarRepairWarning location={details.repairLocation} />
       {issue.mergedIntoId && (
         <p className="mt-3">
           The reports are now in <Link to={`/admin/issues/${issue.mergedIntoId}`} className="inline-block py-2.5 font-semibold text-primary underline">issue #{issue.mergedIntoId}</Link>.
@@ -136,6 +139,29 @@ function Issue({ details, reload }: { details: IssueDetails; reload: () => void 
         </div>
 
         <div className="space-y-5">
+          {issue.priority && (
+            <Card>
+              <h2 className="text-heading">Priority {Math.round(issue.priority.score)} of 100</h2>
+              <PriorityParts priority={issue.priority} />
+              {issue.status === 'REPORTED' && (
+                <p className="mt-3 text-caption text-muted">Severity 2 is assumed until someone reviews the issue.</p>
+              )}
+            </Card>
+          )}
+          {details.escalations.length > 0 && (
+            <Card>
+              <h2 className="text-heading">Escalated</h2>
+              <ul className="mt-2 space-y-2">
+                {details.escalations.map(({ level, reason, at }) => (
+                  <li key={`${level}${reason}${at}`}>
+                    {reason === 'REOPENED' ? 'Repairs kept failing' : level === 1 ? 'Overdue' : 'Twice the time allowed'}:
+                    {level === 1 ? ' the department admin' : ' the super admin'} was told.
+                    <span className="block text-caption text-muted">{formatDateTime(at)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           {canReview && <Review details={details} approved={approved} photoCount={photos.length} reload={reload} />}
           {actions.includes('ASSIGN') && <Assign details={details} reload={reload} />}
           {actions.includes('MERGE') && <Merge details={details} reload={reload} />}

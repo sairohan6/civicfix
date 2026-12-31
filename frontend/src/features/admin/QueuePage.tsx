@@ -14,6 +14,8 @@ import { CardListSkeleton } from '../../components/Skeleton'
 import { isWaiting } from '../../components/isWaiting'
 import { StatusBadge } from '../../components/StatusBadge'
 import { FailedFixHint } from './FailedFixHint'
+import { FarRepairWarning } from './FarRepairWarning'
+import { PriorityLine } from './Priority'
 
 const filters = {
   decide: { label: 'Needs a decision', statuses: 'REPORTED,UNDER_REVIEW' },
@@ -52,7 +54,7 @@ export function QueuePage() {
   return (
     <div className="mx-auto max-w-5xl px-5 py-6 lg:px-10 lg:py-10">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <PageHeader title="Work queue"><p>The nearest deadline comes first.</p></PageHeader>
+        <PageHeader title="Work queue"><p>The highest priority comes first.</p></PageHeader>
         <ButtonLink to="/admin/staff" variant="secondary"><Users className="size-5" aria-hidden="true" />Staff</ButtonLink>
       </div>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -106,7 +108,7 @@ export function QueuePage() {
   )
 }
 
-function QueueCard({ item: { issue, reporters, worker, mayBeFailedFixOf, newReportsNearby }, department }: { item: QueueItem; department?: string }) {
+function QueueCard({ item: { issue, reporters, worker, mayBeFailedFixOf, newReportsNearby, escalationLevel, repairLocation }, department }: { item: QueueItem; department?: string }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -117,7 +119,8 @@ function QueueCard({ item: { issue, reporters, worker, mayBeFailedFixOf, newRepo
         </h2>
         <StatusBadge status={issue.status} closureReason={issue.closureReason} />
       </div>
-      <p className="text-caption text-muted">
+      {issue.priority && <PriorityLine priority={issue.priority} />}
+      <p className="mt-1 text-caption text-muted">
         {[
           department,
           reporters === 1 ? '1 person' : `${reporters} people`,
@@ -129,9 +132,11 @@ function QueueCard({ item: { issue, reporters, worker, mayBeFailedFixOf, newRepo
       {isWaiting(issue.status) && (
         <p className={`mt-1 text-caption ${issue.overdue ? 'font-semibold text-danger' : 'text-muted'}`}>
           {issue.overdue ? 'Overdue since' : 'Due'} {formatDate(issue.dueAt)}
+          {escalationLevel === 2 && ' · the super admin was told'}
         </p>
       )}
       <FailedFixHint mayBeFailedFixOf={mayBeFailedFixOf} newReportsNearby={newReportsNearby} />
+      <FarRepairWarning location={repairLocation} />
     </Card>
   )
 }
