@@ -1,9 +1,11 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/public-sans';
+@import '@fontsource-variable/overpass';
 
 /*
  * The whole visual design. The default palette and text sizes are switched off, so a screen can only
- * use what is listed here. tokens.test.ts checks the contrast of every text and background pair.
+ * use what is listed here. tokens.test.ts checks the contrast of every text and background pair in
+ * both themes.
  */
 @theme {
   --color-*: initial;
@@ -13,33 +15,49 @@
   --animate-*: initial;
 
   --font-sans: 'Public Sans Variable', system-ui, sans-serif;
+  /* Drawn after the lettering on highway signs. Headings and big numbers only. */
+  --font-sign: 'Overpass Variable', 'Public Sans Variable', system-ui, sans-serif;
 
   /* Only for things that float above the page. */
-  --shadow-float: 0 4px 16px rgb(23 32 46 / 0.18);
+  --shadow-float: 0 1px 2px rgb(10 20 35 / 0.12), 0 8px 24px rgb(10 20 35 / 0.18);
 
+  --text-display: clamp(2.375rem, 1.6rem + 3.4vw, 4rem);
+  --text-display--line-height: 1.04;
+  --text-display--font-weight: 800;
   --text-title: 1.75rem;
   --text-title--line-height: 1.2;
-  --text-title--font-weight: 700;
+  --text-title--font-weight: 750;
   --text-heading: 1.25rem;
   --text-heading--line-height: 1.3;
-  --text-heading--font-weight: 650;
+  --text-heading--font-weight: 700;
   --text-body: 1rem;
   --text-body--line-height: 1.55;
   --text-caption: 0.875rem;
   --text-caption--line-height: 1.45;
 
+  /* Explains where something came from. Used with motion-safe only. */
+  --animate-panel: panel 180ms ease-out;
+  --animate-toast: toast 180ms ease-out;
+
   --color-primary: #0b4ea2;
   --color-primary-strong: #083a7a;
-  --color-primary-tint: #e6effa;
+  --color-primary-tint: #e4eefb;
   --color-on-primary: #ffffff;
-  --color-on-primary-muted: #d3e3f7;
 
-  --color-canvas: #f3f4f6;
+  /* Large blue areas. The same in both themes. */
+  --color-deep: #0a3772;
+  --color-deep-line: #2c5a97;
+  --color-on-deep: #ffffff;
+  --color-on-deep-muted: #cfe0f6;
+  /* Road paint. Only for the line that joins the steps of a repair, never for text or status. */
+  --color-marking: #f5b800;
+
+  --color-canvas: #f2f4f7;
   --color-surface: #ffffff;
-  --color-line: #d6dae0;
-  --color-control: #737c8b;
-  --color-ink: #17202e;
-  --color-muted: #4e5969;
+  --color-line: #d8dde5;
+  --color-control: #6f7889;
+  --color-ink: #131c2b;
+  --color-muted: #4a5567;
 
   --color-danger: #a8201a;
   --color-danger-tint: #fcebe9;
@@ -65,8 +83,55 @@
   --color-rejected-tint: #fcebe9;
 }
 
+@keyframes panel {
+  from { opacity: 0; translate: 1.5rem 0; }
+}
+
+@keyframes toast {
+  from { opacity: 0; translate: 0 0.75rem; }
+}
+
 @layer base {
-  :root {
+  /* public/theme.js sets the attribute, from the user's choice or the system's. */
+  [data-theme='dark'] {
+    --color-primary: #86b8f7;
+    --color-primary-strong: #aacffb;
+    --color-primary-tint: #1a3354;
+    --color-on-primary: #06203f;
+
+    --color-canvas: #0d131c;
+    --color-surface: #161e2a;
+    --color-line: #2d394a;
+    --color-control: #7f8ca0;
+    --color-ink: #e8edf4;
+    --color-muted: #aab5c4;
+
+    --color-danger: #ff9f97;
+    --color-danger-tint: #43201f;
+
+    --color-reported: #bcc7d6;
+    --color-reported-tint: #2a3442;
+    --color-review: #d3b3f4;
+    --color-review-tint: #37264a;
+    --color-assigned: #83d5e4;
+    --color-assigned-tint: #143a42;
+    --color-progress: #f6c473;
+    --color-progress-tint: #43300f;
+    --color-resolved: #f8a8ce;
+    --color-resolved-tint: #482036;
+    --color-verified: #88dba8;
+    --color-verified-tint: #143d28;
+    --color-unverified: #d8c7b1;
+    --color-unverified-tint: #3a3126;
+    --color-merged: #bcc7d6;
+    --color-merged-tint: #161e2a;
+    --color-rejected: #ff9f97;
+    --color-rejected-tint: #43201f;
+
+    color-scheme: dark;
+  }
+
+  html {
     color-scheme: light;
     --focus: var(--color-primary);
   }
@@ -75,24 +140,33 @@
     @apply bg-canvas font-sans text-body text-ink;
   }
 
+  h1, h2 {
+    @apply font-sign;
+  }
+
   :focus-visible {
     outline: 3px solid var(--focus);
     outline-offset: 2px;
   }
 
-  /* Inside a primary-coloured panel a blue ring would disappear. The panel's own ring stays blue. */
-  .bg-primary * {
-    --focus: var(--color-on-primary);
+  /* Inside a blue panel a blue ring would disappear. */
+  .bg-deep * {
+    --focus: var(--color-marking);
   }
 
-  button:not(:disabled) {
+  button:not(:disabled), summary {
     cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
   }
 }
 
 /* Leaflet's stylesheet is not in a layer, so these rules cannot be either: layered rules would lose. */
 .leaflet-container.leaflet-container {
   font: inherit;
+  background: var(--color-line);
 }
 
 /* Its zoom buttons are smaller than our 44 px minimum. */
@@ -101,6 +175,16 @@
   width: 44px;
   height: 44px;
   line-height: 44px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border-color: var(--color-line);
+}
+
+.leaflet-container .leaflet-popup-content-wrapper,
+.leaflet-container .leaflet-popup-tip {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-float);
 }
 
 /* The same for the popup's close button; the margin keeps text clear of it. */
@@ -109,6 +193,7 @@
   height: 44px;
   font-size: 1.25rem;
   line-height: 44px;
+  color: var(--color-ink);
 }
 
 .leaflet-container .leaflet-popup-content {
@@ -116,6 +201,17 @@
 }
 
 /* The map credit must stay readable but should not cover the map on a phone. */
-.leaflet-container .leaflet-control-attribution {
+.leaflet-container.leaflet-container .leaflet-control-attribution {
   font-size: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-muted);
+}
+
+.leaflet-container.leaflet-container .leaflet-control-attribution a {
+  color: var(--color-primary);
+}
+
+/* OpenStreetMap has no dark tiles. Turning the light ones round keeps streets and names readable. */
+[data-theme='dark'] .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85);
 }
