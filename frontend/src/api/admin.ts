@@ -3,6 +3,22 @@ import type { ClosureReason, IssueStatus } from './reports'
 
 export type IssueAction = 'REVIEW' | 'REJECT' | 'ASSIGN' | 'MERGE'
 
+export type PrioritySignal = 'SEVERITY' | 'SAFETY' | 'REPORTERS' | 'AGE'
+
+export interface PriorityView {
+  /** 0 to 100. */
+  score: number
+  /** Why: the points of each signal and the most it can give. */
+  parts: { signal: PrioritySignal; points: number; max: number }[]
+}
+
+/** How far from the issue the after-photos were added. */
+export interface RepairLocation {
+  distanceM: number
+  accuracyM: number
+  far: boolean
+}
+
 export interface StaffIssue {
   id: number
   /** Sent back with every action, so that acting on an outdated screen is refused. */
@@ -20,6 +36,8 @@ export interface StaffIssue {
   mergedIntoId: number | null
   resolutionRound: number
   reopenCount: number
+  /** Null once the work is finished. */
+  priority: PriorityView | null
 }
 
 export interface VoteCount {
@@ -44,6 +62,10 @@ export interface QueueItem {
   mayBeFailedFixOf: number[]
   /** For a repaired issue: what came in at its place since. */
   newReportsNearby: number[]
+  /** Who was told about the current deadline: 1 the department admin, 2 the super admin. */
+  escalationLevel: number | null
+  /** Null without a repair, or if the location was not shared. */
+  repairLocation: RepairLocation | null
 }
 
 export interface QueuePage {
@@ -86,6 +108,8 @@ export interface IssueDetails {
   disputes: Dispute[]
   mayBeFailedFixOf: number[]
   newReportsNearby: number[]
+  escalations: { level: number; reason: 'OVERDUE' | 'REOPENED'; at: string }[]
+  repairLocation: RepairLocation | null
 }
 
 export interface Department {
