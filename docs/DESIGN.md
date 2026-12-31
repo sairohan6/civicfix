@@ -63,7 +63,7 @@ Headline metric: **verified resolution rate** = issues closed as `CITIZEN_VERIFI
 | Recovery | One command backs up database and photos, another restores them; a restore was actually tested |
 | Usability | Reporting works on a 360 px wide phone |
 
-These are targets, not results; only latency has been measured so far. Put numbers on a resume only after measuring them.
+These are targets, not results; latency was measured, and a restore was tested by putting a backup into a second, empty installation and comparing checksums.
 
 ## 5. Roles and use cases
 
@@ -170,10 +170,19 @@ src/
 ### Authentication
 
 - Access token: JWT, 15 minutes, kept in memory by the frontend.
-- Refresh token: random value in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie; only its hash is stored. It rotates on each use, and reuse of an old one revokes that user's sessions.
+- Refresh token: random value in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie; only its hash is stored. It rotates on each use, and reuse of an old one revokes that user's sessions. For 30 seconds after the swap the old one still works, because a reload or a broken connection can lose the answer with the new one. Signing out ends that at once.
 - Ending sessions at once: the access token carries the account's `session_version`, and every request compares it with the database. Disabling an account or changing the password raises the number, so older tokens stop working immediately and not after 15 minutes. The price is one lookup by primary key per signed-in request.
 - Failed logins: counted in the database per account and address and per address, so all copies of the server share them. An attempt is counted before the password is checked, so many guesses at the same moment cannot slip past. Only hashes of the email and address are stored.
+- New accounts: limited per address with the same counter, taken emails included, so nobody can test a list of emails.
 - Passwords: BCrypt through Spring's `DelegatingPasswordEncoder`.
+
+### Running it
+
+- `compose.yaml` starts everything: nginx with the built frontend, the backend and the database. Only nginx has a port, and only this computer can open it. A small first container makes the database password and the token secret and keeps them in a volume, so nothing has to be written down or committed.
+- `compose.demo.yaml` adds demo data and uses separate volumes. `compose.dev.yaml` is only the database, for working on the code.
+- nginx sends the content security policy, and its log leaves out everything after `?`, because the nearby search has the person's position there. The database and its driver leave row contents out of error messages.
+- `scripts/backup.sh` saves the database and the photos with checksums. `scripts/restore.sh` checks them, saves the present state, restores into a new database and only then swaps the names. It never deletes.
+- API documentation (springdoc) runs only with the `dev` profile, which the packaged application does not use.
 
 ### Submission sequence
 
@@ -189,7 +198,7 @@ sequenceDiagram
   API-->>UI: Candidates with distance
   C->>UI: Same issue, or different
   UI->>API: POST report with Idempotency-Key
-  API->>DB: Lock category, then recheck nearby
+  API->>DB: Lock the squares around, then recheck nearby
   alt Joined an issue
     API->>DB: Insert report on that issue
   else New issue
@@ -250,7 +259,8 @@ CREATE TABLE refresh_token (
   user_id     bigint NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   token_hash  text NOT NULL UNIQUE,
   expires_at  timestamptz NOT NULL,
-  revoked_at  timestamptz
+  revoked_at  timestamptz,
+  replaced_at timestamptz
 );
 CREATE INDEX ix_refresh_user ON refresh_token (user_id);
 
@@ -389,7 +399,7 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | Method and path | Who | Purpose |
 |---|---|---|
 | POST /auth/register, /auth/login | public | Create citizen; start session |
-| POST /auth/refresh, /auth/logout | cookie | Rotate or revoke session |
+| POST /auth/refresh, /auth/logout | cookie | Rotate or revoke session. A token works once; for 30 seconds after the swap it works again, because the answer may have been lost |
 | POST /account/name, /account/password | signed in | Change own name; change own password (needs the current one, ends all other sessions) |
 | GET /categories | public | List categories |
 | GET /issues/nearby?lat&lng&categoryId | signed in | `sameCategory`: duplicate candidates. `otherCategories`: a hint, within 15 m |
@@ -517,7 +527,7 @@ Eight milestones, worked through in order. Each one ships a usable slice **with 
 5. **Worker flow, resolve, verification, reopening.** Done when: full lifecycle works end to end. **Built.**
 6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action. **Built.**
 7. **Dashboard, public map, load test.** Done when: Section 4 targets are measured and written down. **Built;** results in `PERFORMANCE.md`.
-8. **Finish.** Remaining admin features, redesigned frontend, one million issues, browser tests, backup and restore, one command to start. Done when: a clean clone starts with `docker compose up`.
+8. **Finish.** Remaining admin features, redesigned frontend, one million issues, browser tests, backup and restore, one command to start. Done when: a clean clone starts with `docker compose up`. **Built.**
 
 ## 12. MVP and later
 
