@@ -1,3 +1,4 @@
+import { Bell } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 import { getNotifications, markAllRead, markRead, type Notification } from '../../api/notifications'
@@ -5,9 +6,11 @@ import { toProblem } from '../../api/problem'
 import { useLoaded } from '../../api/useLoaded'
 import type { LayoutContext } from '../../components/AppLayout'
 import { Button } from '../../components/Button'
-import { EmptyState } from '../../components/EmptyState'
-import { formatDateTime } from '../../components/formatDate'
+import { EmptyState, LoadFailure } from '../../components/EmptyState'
+import { formatDateTime, fromNow } from '../../components/formatDate'
+import { Page } from '../../components/Page'
 import { PageHeader } from '../../components/PageHeader'
+import { Pager } from '../../components/Pager'
 import { CardListSkeleton } from '../../components/Skeleton'
 import { useToast } from '../../components/toast'
 
@@ -15,7 +18,8 @@ import { useToast } from '../../components/toast'
 function target({ type, issueId }: Notification) {
   if (type === 'ISSUE_ALERT') return `/admin/issues/${issueId}`
   if (type === 'TASK_ASSIGNED') return `/tasks/${issueId}`
-  return type === 'TASK_REMOVED' ? '/tasks' : '/'
+  if (type === 'TASK_REMOVED') return '/tasks'
+  return issueId ? `/issues/${issueId}` : '/'
 }
 
 export function NotificationsPage() {
@@ -44,22 +48,17 @@ export function NotificationsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-5 py-6 lg:px-10 lg:py-10">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <PageHeader title="Notifications"><p>The newest comes first.</p></PageHeader>
-        {data?.items.some((n) => !n.read) && (
-          <Button variant="secondary" disabled={busy} onClick={() => void readAll()}>Mark all as read</Button>
-        )}
-      </div>
+    <Page>
+      <PageHeader title="Notifications" actions={data?.items.some((n) => !n.read) && (
+        <Button variant="secondary" disabled={busy} onClick={() => void readAll()}>Mark all as read</Button>
+      )} />
       <div className="mt-5">
         {failure ? (
-          <EmptyState title="Your notifications did not load" action={<Button variant="secondary" onClick={reload}>Try again</Button>}>
-            <p role="alert">{failure}</p>
-          </EmptyState>
+          <LoadFailure title="Your notifications did not load" message={failure} onRetry={reload} />
         ) : !data ? (
           <CardListSkeleton label="Loading your notifications" />
         ) : data.items.length === 0 ? (
-          <EmptyState title="No notifications yet">
+          <EmptyState title="No notifications yet" icon={Bell}>
             <p>When something happens to a report or issue that concerns you, it will appear here.</p>
           </EmptyState>
         ) : (
@@ -74,21 +73,15 @@ export function NotificationsPage() {
                       {!notification.read && <span className="sr-only">Unread: </span>}
                       {notification.message}
                     </span>
-                    <span className="text-caption text-muted">{formatDateTime(notification.createdAt)}</span>
+                    <span className="text-caption text-muted">{fromNow(notification.createdAt)}, {formatDateTime(notification.createdAt)}</span>
                   </span>
                 </Link>
               </li>
             ))}
           </ul>
         )}
-        {data && !failure && data.totalPages > 1 && (
-          <nav aria-label="Pages" className="mt-4 flex items-center justify-between gap-3">
-            <Button variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</Button>
-            <span className="text-caption text-muted">Page {page + 1} of {data.totalPages}</span>
-            <Button variant="secondary" disabled={page + 1 >= data.totalPages} onClick={() => setPage(page + 1)}>Older</Button>
-          </nav>
-        )}
+        {data && !failure && <Pager page={page} totalPages={data.totalPages} onPage={setPage} labels={['Newer', 'Older']} />}
       </div>
-    </div>
+    </Page>
   )
 }
