@@ -94,3 +94,67 @@ People also file one problem under different categories: is it a "blocked drain"
 1. *What does "idempotent" mean?* Doing it many times has the same effect as doing it once.
 2. *Why is a check before saving not enough?* Two copies can both check before either is saved. The unique rule in the database is what decides; the check only makes the usual case quick.
 3. *Why make the key when the form opens, not when Send is pressed?* A new key on each press would make every retry look like a new report.
+
+## 6. Which status may follow which
+
+**Problem.** An issue moves through steps: reported, under review, assigned and so on. If any code could set any status, a rejected issue could suddenly be "assigned", and nobody would know who did it.
+
+**Our solution.** One small table lists each action, the statuses it may start from, and the status it leads to. Everything else is forbidden. Only one class, the lifecycle service, may change a status, and it writes a history row in the same transaction.
+
+**Example.** "Reject" is allowed only from "Under review". If an admin tries to reject an issue that is already assigned, the server answers 409 and nothing changes.
+
+**Read.** `backend/src/main/java/com/civicfix/issue/domain/IssueAction.java`, then `IssueLifecycleService.java`. The test `IssueActionTest.java` tries every action in every status.
+
+**Interview questions**
+
+1. *What is this pattern called?* A state machine: a fixed set of states, and a list of allowed moves between them.
+2. *Why write history in the same transaction?* Otherwise a crash in between could leave a new status with no record of it, or a record of something that never happened.
+3. *Why does the server send the list of allowed actions to the screen?* So the rules live in one place. The screen shows only useful buttons, and the server still checks every request, because the screen can be bypassed.
+
+## 7. Two admins act on the same issue
+
+**Problem.** Two admins open the same issue. One gives it to Ravi, the other to Meena, a second later. The second would silently undo the first.
+
+**Our solution.** Every issue has a **version** number that goes up with each change. The screen sends back the version it showed. The server locks the row, compares the numbers, and refuses if they differ.
+
+**Example.** Both admins see version 3. The first assigns Ravi, and the version goes up. The second sends "version 3", gets a 409, and the page loads again and shows that Ravi has the task.
+
+**Read.** `IssueLifecycleService.java`, method `begin`. Then the test `twoAdminsAssigningAtOnceGiveOneTask` in `ReviewApiTest.java`.
+
+**Interview questions**
+
+1. *What is optimistic locking?* You do not stop others from reading or editing. You check at the end whether something changed, and refuse if it did. It suits cases where clashes are rare.
+2. *Then why also lock the row?* The lock is held only for a moment, during the save. It makes the second admin wait and see the new version, and it stops a citizen from joining an issue while it is being merged away.
+3. *How can locking two issues in a merge go wrong?* If one merge locks A then B and another locks B then A, each waits for the other forever: a **deadlock**. We always lock the smaller id first, so that cannot happen.
+
+## 8. Merging duplicates
+
+**Problem.** Two issues turn out to be one problem. Deleting one would lose what people reported.
+
+**Our solution.** An admin picks the issue to keep. In one transaction the other issue closes as "Merged", its reports and photos move over, and its worker's task ends. Nothing is deleted.
+
+**Example.** Issue 18 (pothole) and issue 19 (water leak) are the same broken pipe. The admin merges 19 into 18. The person who reported 19 now sees the progress of 18.
+
+**Read.** `backend/src/main/java/com/civicfix/review/domain/ReviewService.java`, method `merge`.
+
+**Interview questions**
+
+1. *Why must it be one transaction?* If the server stopped halfway, an issue could be closed while its reports were still in it. With a transaction, all of it happens or none of it does.
+2. *Why is merging never automatic?* Two real problems can be close together. A wrong merge hides one of them, so a person decides.
+3. *Why does this live in its own `review` package?* It needs issues, reports, photos and tasks. Putting it above them keeps those modules from depending on each other in a circle.
+
+## 9. Who may do what, and the first admin
+
+**Problem.** A role in the login token can be up to 15 minutes old. An admin of Roads must not touch Water's issues. And someone has to be the first admin, before any admin exists.
+
+**Our solution.** For each admin request, the server reads the person's role and department from the database and compares the department with the issue's. The first admin registers normally. Then whoever runs the server writes that email in a setting and restarts. It works only while there is no super admin.
+
+**Example.** You remove someone's admin role. Their token still says "admin", but their next request is refused, because the database says "citizen".
+
+**Read.** `backend/src/main/java/com/civicfix/identity/domain/UserService.java` and `FirstAdmin.java`.
+
+**Interview questions**
+
+1. *What is the difference between authentication and authorisation?* Authentication asks "who are you?". Authorisation asks "may you do this?".
+2. *Why is hiding a button not security?* Anyone can send a request without our screens. Hiding is for comfort; the server's check is the protection.
+3. *Why no default admin password?* Default passwords get forgotten, and attackers try them first. Here there is nothing to leak: the setting holds only an email.

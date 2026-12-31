@@ -76,6 +76,10 @@ These are targets, not results. Put numbers on a resume only after measuring the
 
 Self-registration always creates a citizen. Other roles are granted by an admin. "Own department" is checked in the service layer against the database; a role check alone is not enough.
 
+**First super admin.** That person registers like any citizen, so only they know the password. Whoever runs the server puts the account's email in `FIRST_ADMIN_EMAIL` and restarts. This works only while no super admin exists, and creates no account. The alternative, a seeded account with a default password, is a common way to get broken into.
+
+Super admins appoint department admins and workers; department admins appoint workers of their own department. People are named by email, so admins cannot browse citizens. Nobody can create or change a super admin through the app.
+
 ## 6. Architecture
 
 A modular monolith: one Spring Boot application, one PostgreSQL database, one React app. Merging, assigning and closing each touch several tables, and a single transaction makes them safe. Splitting services would replace that with distributed coordination for no benefit at this size.
@@ -128,6 +132,7 @@ com.civicfix
   report/        submission, nearby suggestions
   issue/         lifecycle, merge, priority, verification
   workforce/     departments, workers, assignments
+  review/        admin queue, issue details, merge; sits above the modules it combines
   media/         validation, metadata stripping, storage
   notification/  in-app messages, escalation jobs
   analytics/     read-only queries
@@ -364,23 +369,27 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | GET /issues/nearby?lat&lng&categoryId | signed in | `sameCategory`: duplicate candidates. `otherCategories`: a hint, within 15 m |
 | POST /reports | signed in | Multipart. Optional `joinIssueId`, or `seenIssueIds` for nearby issues that are different; needs `Idempotency-Key`. 409 with `candidates` if an unseen issue is nearby |
 | GET /reports/mine | signed in | Own reports with issue status |
-| GET /images/{id} | uploader | One private photo. Department admins and assigned workers gain access with their milestones |
+| GET /images/{id} | uploader, issue's admins | One private photo. Assigned workers gain access in milestone 5 |
 | GET /public/issues?bbox&category&status | public | Map data: no identities, descriptions or photos, and points rounded to about 11 m. Rejected and merged issues are hidden |
-| GET /issues/{id} | signed in | Details; fields depend on role |
-| GET /issues/{id}/timeline | signed in | Status history |
+| GET /issues/{id} | issue's admins | Details, without reporter names, and the actions its status allows |
+| GET /issues/{id}/timeline | its reporters and admins | Status history, without saying who acted |
 | GET /issues?status&departmentId | admin | Work queue |
 | POST /issues/{id}/review | dept admin | Accept, set severity, approve photos |
 | POST /issues/{id}/reject | dept admin | Reason required |
 | POST /issues/{id}/merge | dept admin | Body: `targetIssueId` |
 | POST /issues/{id}/assign | dept admin | Body: `workerId`; also reassigns |
-| POST /issues/{id}/transfer | dept admin | Body: `departmentId` |
+| POST /issues/{id}/transfer | dept admin | Body: `departmentId`. **Not built yet** |
 | GET /worker/tasks | worker | Active assignments |
 | POST /issues/{id}/start | assigned worker | Begin work |
 | POST /issues/{id}/resolve | assigned worker | After-photo required |
 | POST /issues/{id}/verification | reporter | Confirm, or dispute with photo |
 | GET /notifications, POST /notifications/{id}/read | signed in | Notification centre |
 | GET /analytics/summary | admin | Dashboard numbers |
-| GET, POST, PATCH /admin/users, /admin/departments, /admin/categories | see section 5 | Administration |
+| GET /admin/users, POST /admin/users/role | admin | Staff list; give or remove a role by email |
+| GET /admin/departments | admin | List departments |
+| Changing /admin/departments and /admin/categories | super admin | **Not built yet** |
+
+Review, reject, merge and assign also send the `version` the admin was looking at, and answer 409 if the issue has changed since.
 
 Actions are named endpoints rather than `PATCH status`, so each has its own permission check and required fields.
 
@@ -433,7 +442,7 @@ These weights are starting guesses. To calibrate, ask the pilot's admins to rank
 |---|---|
 | Two people report the same new pothole at once, and both checks find nothing | `pg_advisory_xact_lock` on the category, then recheck inside the transaction. If a new candidate has appeared, return 409 with candidates and let the citizen choose. A client that has already seen those candidates sends their ids to continue. |
 | Double tap or network retry | Unique `(reporter_id, idempotency_key)`; return the original result. |
-| Two admins act on one issue | Optimistic locking with `version`; the loser gets 409. Unique active-assignment index as a backstop. |
+| Two admins act on one issue | Each action sends the `version` it was based on. The server locks the row, compares, and the loser gets 409. Unique active-assignment index as a backstop. |
 | Phone GPS is inaccurate | Store accuracy, let the user move the pin, and suggest duplicates instead of merging automatically. |
 | Radius differs by problem | Per-category `duplicate_radius_m`: start near 20 m for potholes and 50 m for garbage, then tune. |
 | Fake resolution photos | Require a new photo taken on site and flag a location far from the issue. This discourages cheating but cannot prove work, since location can be faked. Citizen verification is the real check. |
@@ -451,7 +460,7 @@ Eight milestones, worked through in order. Each one ships a usable slice **with 
 1. **Scaffold, Docker Compose, V1 migration, CI, authentication.** Done when: register and log in from the UI; CI is green.
 2. **Report submission with a pin picker, images, My Reports.** Done when: a phone can submit a photo report, also when GPS is blocked.
 3. **Issue map, nearby search, join, idempotency, locking.** Done when: the concurrent-submission test passes.
-4. **Review, reject, merge, assign.** Done when: an admin can process a queue.
+4. **Review, reject, merge, assign.** Done when: an admin can process a queue. **Built**, except moving an issue to another department and editing departments and categories.
 5. **Worker flow, resolve, verification, reopening.** Done when: full lifecycle works end to end.
 6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action.
 7. **Dashboard, public map, load test.** Done when: Section 4 targets are measured and written down.
@@ -485,4 +494,4 @@ If scope has to shrink, cut in this order: dashboard charts, transfer, priority 
 2. Is the 7-day verification window right for that place?
 3. Should workers be allowed to decline an assignment?
 
-None of these blocks milestones 1 to 3.
+None of these blocks milestones 1 to 4.
