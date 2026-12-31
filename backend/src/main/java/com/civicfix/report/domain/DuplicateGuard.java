@@ -17,9 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 class DuplicateGuard {
 
-    /** Advisory locks are just numbers. This one keeps ours apart from any other use of them. */
-    private static final int LOCK_SPACE = 1;
-
     private final NearbyIssues nearby;
     private final JdbcClient jdbc;
 
@@ -35,12 +32,12 @@ class DuplicateGuard {
      * <p>It guarantees that:
      *
      * <ol>
-     *   <li>Of several submissions in one category, only one at a time gets past this method, and the
-     *       next one gets past only after the first has committed or rolled back.
+     *   <li>Of several submissions near each other in one category, only one at a time gets past this
+     *       method, and the next one gets past only after the first has committed or rolled back.
      *   <li>If an open issue is nearby that the citizen has not seen, it throws
      *       {@link PossibleDuplicateException} with every current candidate, seen ones included.
      *   <li>If there are no candidates, or the citizen has seen all of them, it returns normally.
-     *   <li>Submissions in different categories never wait for each other.
+     *   <li>Submissions in different categories, or a few kilometres apart, never wait for each other.
      *   <li>Nothing needs cleaning up by hand, whether the transaction commits, fails or the
      *       application crashes.
      * </ol>
@@ -49,10 +46,10 @@ class DuplicateGuard {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void check(long categoryId, Point place, long reporterId, Set<Long> seenIssueIds) {
-        // Waits here while another submission in this category is open. PostgreSQL releases the lock at
+        // Waits here while another submission near this place is open. PostgreSQL releases the lock at
         // commit, rollback or a lost connection, so there is no unlock to forget.
-        jdbc.sql("select pg_advisory_xact_lock(?, ?)")
-                .params(LOCK_SPACE, Math.toIntExact(categoryId))
+        jdbc.sql("select pg_advisory_xact_lock(square) from unnest(?) as square")
+                .param(MapSquares.around(categoryId, place))
                 .query(row -> {});
 
         // Search only after the wait: the submission we waited for may have opened an issue right here.
