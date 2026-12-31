@@ -1,5 +1,6 @@
 import type { Map as LeafletMap } from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { LocateFixed } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { MapContainer, Marker, Popup, TileLayer, useMapEvents, ZoomControl } from 'react-leaflet'
 import { getPublicIssues, publicPhotoUrl, type PublicIssue, type PublicIssues } from '../../api/issues'
@@ -8,12 +9,15 @@ import { getCategories, type Category } from '../../api/reports'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
+import { currentPlace } from '../../components/currentPlace'
 import { formatDate } from '../../components/formatDate'
 import { Select } from '../../components/Input'
 import { PageHeader } from '../../components/PageHeader'
 import { CardListSkeleton } from '../../components/Skeleton'
 import { StatusBadge } from '../../components/StatusBadge'
-import { placeZoom, startView, tiles } from './mapConfig'
+import { useToast } from '../../components/toast'
+import { groupPin } from './groupPin'
+import { areaZoom, placeZoom, startView, tiles } from './mapConfig'
 import { statusPin } from './statusPin'
 
 const statusFilters = {
@@ -34,6 +38,8 @@ export function MapPage() {
   const [found, setFound] = useState<PublicIssues | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [locating, setLocating] = useState(false)
+  const showToast = useToast()
 
   useEffect(() => {
     const abort = new AbortController()
@@ -63,6 +69,14 @@ export function MapPage() {
 
   const onMove = useCallback((moved: LeafletMap) => setBbox(boxOf(moved)), [])
 
+  async function showMyArea() {
+    setLocating(true)
+    const place = await currentPlace()
+    setLocating(false)
+    if (place) map?.setView([place.latitude, place.longitude], areaZoom, { animate: false })
+    else showToast('Your location could not be found. Move the map by hand.', 'error')
+  }
+
   function show(issue: PublicIssue) {
     map?.setView([issue.latitude, issue.longitude], placeZoom, { animate: false })
     map?.getContainer().scrollIntoView({ block: 'center' })
@@ -89,13 +103,21 @@ export function MapPage() {
           {/* The default corner, top left, would cover popups on a phone. */}
           <ZoomControl position="bottomright" />
           <Moves onMove={onMove} />
-          {found?.items.map((issue) => (
+          {found?.groups.map((group) => (
+            <Marker key={`${group.latitude},${group.longitude}`} position={[group.latitude, group.longitude]} icon={groupPin(group)}
+              title={`${group.count.toLocaleString('en-IN')} problems here. Zoom in.`}
+              eventHandlers={{ click: () => map?.setView([group.latitude, group.longitude], map.getZoom() + 2, { animate: false }) }} />
+          ))}
+          {found?.groups.length === 0 && found.items.map((issue) => (
             <Marker key={issue.id} position={[issue.latitude, issue.longitude]} icon={statusPin(issue)} alt={issue.category}>
               <Popup autoPan={false}><Summary issue={issue} /></Popup>
             </Marker>
           ))}
         </MapContainer>
       </div>
+      <Button variant="secondary" className="mt-3 w-full sm:w-auto" disabled={!map || locating} onClick={() => void showMyArea()}>
+        <LocateFixed className="size-5" aria-hidden="true" />{locating ? 'Finding you…' : 'Show my area'}
+      </Button>
       <section className="mt-6" aria-labelledby="in-view">
         <h2 id="in-view" className="text-heading">In this area</h2>
         <div className="mt-3">
@@ -115,7 +137,7 @@ export function MapPage() {
   )
 }
 
-function Results({ found: { items, truncated }, onShow }: { found: PublicIssues; onShow: (issue: PublicIssue) => void }) {
+function Results({ found: { total, items, groups }, onShow }: { found: PublicIssues; onShow: (issue: PublicIssue) => void }) {
   if (items.length === 0) {
     return (
       <EmptyState title="Nothing to show here">
@@ -126,10 +148,9 @@ function Results({ found: { items, truncated }, onShow }: { found: PublicIssues;
   return (
     <>
       <p role="status" className="mb-3 text-muted">
-        {truncated
-          ? `Showing the newest ${items.length} problems on the map. Zoom in to see the rest.`
-          : `${items.length} ${items.length === 1 ? 'problem' : 'problems'}`}
-        {items.length > listLimit && ` The newest ${listLimit} are listed.`}
+        {total.toLocaleString('en-IN')} {total === 1 ? 'problem' : 'problems'}.
+        {groups.length > 0 && ' The numbers on the map show where. Zoom in to see them one by one.'}
+        {total > listLimit && ` The newest ${listLimit} are listed.`}
       </p>
       <ul className="grid gap-3 sm:grid-cols-2">
         {items.slice(0, listLimit).map((issue) => (

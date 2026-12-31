@@ -149,7 +149,7 @@ test('the map is public and lists what its pins show', async () => {
     '/categories': () => ({ status: 200, data: [{ id: 7, name: 'Water leak' }] }),
     '/public/issues': (config) => {
       queries.push(config.params as object)
-      return { status: 200, data: { items: [mapIssue], truncated: false } }
+      return { status: 200, data: { total: 1, items: [mapIssue], groups: [] } }
     },
   })
   open('/map')
@@ -165,8 +165,15 @@ test('the map is public and lists what its pins show', async () => {
 })
 
 test('an empty part of the map says so', async () => {
-  fakeServer({ '/refresh': signedIn, '/public/issues': () => ({ status: 200, data: { items: [], truncated: false } }) })
+  fakeServer({ '/refresh': signedIn, '/public/issues': () => ({ status: 200, data: { total: 0, items: [], groups: [] } }) })
   open('/map')
   expect(await screen.findByRole('heading', { name: 'Nothing to show here' }, { timeout: 5000 })).toBeInTheDocument()
   expect(screen.getAllByRole('link', { name: 'Home' }).length).toBeGreaterThan(0)
+})
+
+test('a crowded map shows counts instead of a part of the pins', async () => {
+  fakeServer({ '/refresh': noCookie, '/public/issues': () => ({ status: 200, data: { total: 12345, items: [mapIssue], groups: [{ count: 12345, latitude: 17.4, longitude: 78.5 }] } }) })
+  open('/map')
+  expect(await screen.findByText(/12,345 problems\. The numbers on the map show where/, {}, { timeout: 5000 })).toBeInTheDocument()
+  expect(screen.getByTitle('12,345 problems here. Zoom in.')).toHaveTextContent('12k')
 })

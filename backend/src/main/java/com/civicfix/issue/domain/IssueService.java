@@ -33,6 +33,10 @@ public class IssueService {
     /** Wider than any category's radius, because GPS errors can put one problem in two places. */
     private static final double MERGE_RADIUS_M = 100;
 
+    /** Few enough that the numbers do not cover each other on a phone. */
+    private static final int MAP_COLUMNS = 6;
+    private static final int MAP_ROWS = 5;
+
     private final CategoryRepository categories;
     private final CivicIssueRepository issues;
     private final StatusHistoryRepository history;
@@ -89,6 +93,13 @@ public class IssueService {
                 .map(r -> new MapIssue(r.getId(), r.getCategory(), r.getStatus(), r.getClosureReason(),
                         r.getLatitude(), r.getLongitude(), r.getCreatedAt(), r.getResolutionRound()))
                 .toList();
+    }
+
+    /** For a box with too many issues to show one by one. */
+    public List<MapGroup> groupsInBox(MapBox box, Set<IssueStatus> statuses, Long categoryId) {
+        return issues.countInBox(box.west(), box.south(), box.east(), box.north(),
+                        statuses.stream().map(Enum::name).toList(), categoryId, MAP_COLUMNS, MAP_ROWS).stream()
+                .map(r -> new MapGroup(r.getCount(), r.getLatitude(), r.getLongitude())).toList();
     }
 
     @Transactional(readOnly = true)
