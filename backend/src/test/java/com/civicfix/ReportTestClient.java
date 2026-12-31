@@ -82,6 +82,34 @@ public class ReportTestClient {
         }
     }
 
+    public Result post(long userId, String path, String json) {
+        var request = MockMvcRequestBuilders.post(path).contentType("application/json").content(json)
+                .with(jwt().jwt(j -> j.subject("" + userId)));
+        try {
+            var response = mvc.perform(request).andReturn().getResponse();
+            return new Result(response.getStatus(), response.getContentAsString());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Null department for a super admin. */
+    public long staff(String role, Long departmentId) {
+        long id = citizen();
+        jdbc.sql("update app_user set role = ?, department_id = ?, full_name = ? where id = ?")
+                .params(java.util.Arrays.asList(role, departmentId, role + " " + id, id)).update();
+        return id;
+    }
+
+    public long departmentOf(long categoryId) {
+        return jdbc.sql("select department_id from category where id = ?").param(categoryId)
+                .query(Long.class).single();
+    }
+
+    public String email(long userId) {
+        return jdbc.sql("select email from app_user where id = ?").param(userId).query(String.class).single();
+    }
+
     public long citizen() {
         return jdbc.sql("""
                 insert into app_user (email, password_hash, full_name, role)
