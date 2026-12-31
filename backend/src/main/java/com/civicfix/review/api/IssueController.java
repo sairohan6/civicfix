@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -65,7 +66,7 @@ class IssueController {
     PageResponse<QueueItem> queue(
             @RequestParam(required = false) Set<IssueStatus> status,
             @RequestParam(required = false) Long departmentId,
-            @PageableDefault(size = 20, sort = "dueAt") Pageable pageable,
+            @PageableDefault(size = 20, sort = "priorityScore", direction = Sort.Direction.DESC) Pageable pageable,
             @AuthenticationPrincipal Jwt jwt) {
         Set<IssueStatus> statuses = status == null || status.isEmpty() ? EnumSet.allOf(IssueStatus.class) : status;
         return PageResponse.from(

@@ -3,16 +3,18 @@ package com.civicfix.review.domain;
 import com.civicfix.common.errors.NotFoundException;
 import com.civicfix.identity.domain.Admin;
 import com.civicfix.identity.domain.UserService;
-import com.civicfix.issue.domain.StaffIssue;
+import com.civicfix.issue.domain.EscalationService;
 import com.civicfix.issue.domain.FailedFixHint;
 import com.civicfix.issue.domain.IssueAction;
 import com.civicfix.issue.domain.IssueLifecycleService;
 import com.civicfix.issue.domain.IssueService;
 import com.civicfix.issue.domain.IssueStatus;
 import com.civicfix.issue.domain.OpenIssue;
+import com.civicfix.issue.domain.StaffIssue;
 import com.civicfix.issue.domain.TimelineEntry;
 import com.civicfix.media.domain.ImageService;
 import com.civicfix.media.domain.IssuePhoto;
+import com.civicfix.media.domain.RepairLocation;
 import com.civicfix.report.domain.ReportService;
 import com.civicfix.review.domain.IssueDetails.MergeTarget;
 import com.civicfix.review.domain.IssueDetails.ReportView;
@@ -23,6 +25,7 @@ import com.civicfix.workforce.domain.StaffService;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -43,6 +46,7 @@ public class ReviewService {
     private final AssignmentService assignments;
     private final StaffService staff;
     private final VerificationService verifications;
+    private final EscalationService escalations;
 
     ReviewService(
             UserService users,
@@ -52,7 +56,8 @@ public class ReviewService {
             ImageService images,
             AssignmentService assignments,
             StaffService staff,
-            VerificationService verifications) {
+            VerificationService verifications,
+            EscalationService escalations) {
         this.users = users;
         this.issues = issues;
         this.lifecycle = lifecycle;
@@ -61,6 +66,7 @@ public class ReviewService {
         this.assignments = assignments;
         this.staff = staff;
         this.verifications = verifications;
+        this.escalations = escalations;
     }
 
     @Transactional(readOnly = true)
@@ -70,8 +76,11 @@ public class ReviewService {
         Map<Long, Long> reporters = reports.countReporters(ids);
         Map<Long, String> workers = assignments.workerNames(ids);
         List<FailedFixHint> hints = issues.failedFixHints(ids);
+        Map<Long, Integer> levels = escalations.currentLevels(ids);
+        Map<Long, RepairLocation> locations = images.repairLocations(
+                page.stream().collect(Collectors.toMap(StaffIssue::id, StaffIssue::resolutionRound)));
         return page.map(i -> new QueueItem(i, reporters.getOrDefault(i.id(), 0L), workers.get(i.id()),
-                fixedBefore(hints, i.id()), cameAfter(hints, i.id())));
+                fixedBefore(hints, i.id()), cameAfter(hints, i.id()), levels.get(i.id()), locations.get(i.id())));
     }
 
     @Transactional(readOnly = true)
@@ -100,7 +109,9 @@ public class ReviewService {
                 verifications.currentVotes(issueId),
                 verifications.disputes(issueId),
                 fixedBefore(hints, issueId),
-                cameAfter(hints, issueId));
+                cameAfter(hints, issueId),
+                escalations.ofIssue(issueId),
+                images.repairLocations(Map.of(issueId, issue.resolutionRound())).get(issueId));
     }
 
     private static List<Long> fixedBefore(List<FailedFixHint> hints, long issueId) {
@@ -144,7 +155,7 @@ public class ReviewService {
         lifecycle.merge(users.requireAdmin(adminId), issueId, version, targetId);
         reports.moveToIssue(issueId, targetId);
         images.moveReportPhotos(issueId, targetId);
-        assignments.endActive(issueId);
+        assignments.withdraw(issueId);
     }
 
     private List<MergeTarget> mergeTargets(Admin admin, long issueId) {
