@@ -7,8 +7,8 @@ export interface Place {
 const waitMs = 10_000
 
 /**
- * Where the device is, or null if that is blocked, unavailable or slow. A worker can always finish
- * without it. The extra timer covers a permission question that nobody answers.
+ * Where the device is, or null if that is blocked, unavailable or slow. Nothing in the app may
+ * depend on it. The extra timer covers a permission question that nobody answers.
  */
 export function currentPlace(): Promise<Place | null> {
   return new Promise((resolve) => {

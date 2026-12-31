@@ -17,7 +17,7 @@ import { PlaceMap } from '../map/PlaceMap'
 import { PhotoPicker } from '../report/PhotoPicker'
 import type { PickedPhoto } from '../report/photos'
 import { ReportPhoto } from '../report/ReportPhoto'
-import { currentPlace, type Place } from './place'
+import { currentPlace, type Place } from '../../components/currentPlace'
 
 export function TaskPage() {
   const id = Number(useParams().id)
