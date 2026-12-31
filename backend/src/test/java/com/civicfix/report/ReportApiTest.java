@@ -34,7 +34,7 @@ import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequ
 @IntegrationTest
 class ReportApiTest {
 
-    private static final Path UPLOADS = Path.of("target/test-uploads");
+    private static final Path UPLOADS = Path.of("target/test-uploads", System.getProperty("test.process", "1"));
     private static final String DESCRIPTION = "Deep pothole near the main gate";
 
     @Autowired
