@@ -31,3 +31,8 @@ desktop.ini
 
 # Load test: throwaway passwords and raw output
 loadtest/.work/
+
+# Backups hold personal data
+backups/
+frontend/test-results/
+frontend/playwright-report/

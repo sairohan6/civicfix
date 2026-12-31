@@ -1,0 +1,9 @@
+# Adds invented issues around Hyderabad and an account for each role. Only for trying CivicFix.
+#   docker compose -f compose.yaml -f compose.demo.yaml up
+# It has its own data, apart from a normal start. The password is made up on the first start: see README.md.
+name: civicfix-demo
+
+services:
+  backend:
+    environment:
+      DEMO_DATA: "true"
