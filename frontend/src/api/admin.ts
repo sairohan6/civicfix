@@ -1,7 +1,7 @@
 import { api, type Role } from './client'
 import type { ClosureReason, IssueStatus } from './reports'
 
-export type IssueAction = 'REVIEW' | 'REJECT' | 'ASSIGN' | 'MERGE' | 'TRANSFER'
+type IssueAction = 'REVIEW' | 'REJECT' | 'ASSIGN' | 'MERGE' | 'TRANSFER'
 
 export type PrioritySignal = 'SEVERITY' | 'SAFETY' | 'REPORTERS' | 'AGE'
 
@@ -75,7 +75,7 @@ export interface QueuePage {
   totalPages: number
 }
 
-export interface MergeTarget {
+interface MergeTarget {
   id: number
   category: string
   status: IssueStatus
