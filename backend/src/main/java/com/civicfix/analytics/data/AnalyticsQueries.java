@@ -1,7 +1,9 @@
 package com.civicfix.analytics.data;
 
 import com.civicfix.analytics.domain.Counts;
+import com.civicfix.analytics.domain.Week;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -32,7 +34,8 @@ public class AnalyticsQueries {
                                      and due_at < :now) as overdue,
                   count(*) filter (where status = 'RESOLVED') as awaiting,
                   count(*) filter (where closure_reason = 'CITIZEN_VERIFIED') as verified,
-                  count(*) filter (where closure_reason = 'UNVERIFIED') as unverified
+                  count(*) filter (where closure_reason = 'UNVERIFIED') as unverified,
+                  count(*) filter (where status = 'REJECTED') as rejected
                 from civic_issue
                 where cast(:department as bigint) is null or department_id = :department
                 group by department_id, category_id
@@ -40,7 +43,7 @@ public class AnalyticsQueries {
                 .param("now", now.atOffset(ZoneOffset.UTC)).param("department", departmentId)
                 .query((row, n) -> new CountRow(row.getLong("department_id"), row.getLong("category_id"),
                         new Counts(row.getLong("open"), row.getLong("overdue"), row.getLong("awaiting"),
-                                row.getLong("verified"), row.getLong("unverified"))))
+                                row.getLong("verified"), row.getLong("unverified"), row.getLong("rejected"))))
                 .list();
     }
 
@@ -54,6 +57,32 @@ public class AnalyticsQueries {
                 """)
                 .param("department", departmentId)
                 .query((row, n) -> row.getObject(1, Double.class)).list().getFirst();
+    }
+
+    /** What came in and what was closed, by week. Weeks without either are left out. */
+    public List<Week> weeks(Long departmentId, LocalDate from) {
+        return jdbc.sql("""
+                select week, sum(reported) as reported, sum(verified) as verified, sum(unverified) as unverified
+                from (
+                  select cast(date_trunc('week', created_at at time zone 'UTC') as date) as week,
+                         1 as reported, 0 as verified, 0 as unverified
+                  from civic_issue
+                  where created_at >= :from and closure_reason is distinct from 'MERGED'
+                    and (cast(:department as bigint) is null or department_id = :department)
+                  union all
+                  select cast(date_trunc('week', closed_at at time zone 'UTC') as date), 0,
+                         case when closure_reason = 'CITIZEN_VERIFIED' then 1 else 0 end,
+                         case when closure_reason = 'UNVERIFIED' then 1 else 0 end
+                  from civic_issue
+                  where closed_at >= :from and closure_reason <> 'MERGED'
+                    and (cast(:department as bigint) is null or department_id = :department)
+                ) events
+                group by week order by week
+                """)
+                .param("from", from.atStartOfDay().atOffset(ZoneOffset.UTC)).param("department", departmentId)
+                .query((row, n) -> new Week(row.getObject("week", LocalDate.class), row.getLong("reported"),
+                        row.getLong("verified"), row.getLong("unverified")))
+                .list();
     }
 
     public List<CategoryRow> categories() {
