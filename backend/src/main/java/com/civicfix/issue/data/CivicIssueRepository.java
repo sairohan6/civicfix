@@ -3,11 +3,15 @@ package com.civicfix.issue.data;
 import com.civicfix.issue.domain.CivicIssue;
 import com.civicfix.issue.domain.ClosureReason;
 import com.civicfix.issue.domain.IssueStatus;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
@@ -71,6 +75,31 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
         Double getLongitude();
         Instant getCreatedAt();
     }
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from CivicIssue i where i.id = :id")
+    Optional<CivicIssue> findForUpdate(long id);
+
+    @Query("""
+            select i from CivicIssue i join fetch i.category
+            where i.status in :statuses and (:departmentId is null or i.departmentId = :departmentId)
+            """)
+    Page<CivicIssue> findQueue(Collection<IssueStatus> statuses, Long departmentId, Pageable pageable);
+
+    /** Open issues of any category around another issue, nearest first. */
+    @Query(nativeQuery = true, value = """
+            select i.id, i.category_id, c.name as category, i.status, i.created_at,
+                   ST_Distance(i.location, here.location) as distance_m
+            from civic_issue here
+            join civic_issue i on i.id <> here.id and ST_DWithin(i.location, here.location, :metres)
+            join category c on c.id = i.category_id
+            where here.id = :issueId
+              and i.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')
+              and (:departmentId is null or i.department_id = :departmentId)
+            order by distance_m, i.id
+            limit 20
+            """)
+    List<NearbyRow> findOpenAround(long issueId, Long departmentId, double metres);
 
     @Query("select i from CivicIssue i join fetch i.category where i.id in :ids")
     List<CivicIssue> findWithCategory(Collection<Long> ids);
