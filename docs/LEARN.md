@@ -158,3 +158,77 @@ People also file one problem under different categories: is it a "blocked drain"
 1. *What is the difference between authentication and authorisation?* Authentication asks "who are you?". Authorisation asks "may you do this?".
 2. *Why is hiding a button not security?* Anyone can send a request without our screens. Hiding is for comfort; the server's check is the protection.
 3. *Why no default admin password?* Default passwords get forgotten, and attackers try them first. Here there is nothing to leak: the setting holds only an email.
+
+## 10. Closing has to be earned: the vote
+
+**Problem.** In many complaint apps the office marks a problem as "resolved" and nobody checks. We want the people who reported it to decide.
+
+**Our solution.** The worker must add a photo of the finished work. Then each reporter can answer once:
+
+- More than half say "fixed": closed as **verified**.
+- One person says "not fixed", with a photo: the issue opens again at once.
+- Neither happens within 7 days: closed as **not verified**, which is never counted as a success.
+
+Every repair is a new **round**, so answers about the first repair never count for the second.
+
+**Example.** Three people reported a pothole. Asha confirms: 1 of 3, so nothing happens yet. Ravi confirms: 2 of 3 is more than half, so it closes as verified. If Ravi had sent a photo of the hole instead, the issue would have gone back to the admin.
+
+**Read.** `backend/src/main/java/com/civicfix/verification/domain/VerificationService.java` and `VoteCount.java`.
+
+**Interview questions**
+
+1. *Why does closing need a majority, but reopening only one person?* A wrong closing hides a real problem, and a wrong reopening only costs one more check. So the careful choice is to make reopening easy. The photo keeps it honest.
+2. *Why are staff not counted?* A worker could report a problem and then approve their own work. They cannot vote, so counting them in the total would make a majority harder or impossible to reach.
+3. *Why does the browser send the round number?* Someone may have an old page open. Without the number, their answer about the first repair could be saved for the second one.
+
+## 11. Two people vote at the same moment
+
+**Problem.** Three people reported an issue, so two confirmations close it. Asha and Ravi press "fixed" together. Each vote is counted before the other is saved, so both see "1 of 3". Both votes are stored, and yet the issue stays open. This is called a **lost update**.
+
+**Our solution.** Before counting, lock the issue's row. The second vote waits until the first is saved, and then counts both.
+
+**Example.**
+
+1. Asha's vote locks the row. Ravi's vote waits.
+2. Asha's vote is saved: 1 of 3. The lock is released.
+3. Ravi's vote is saved and counted: 2 of 3. The issue closes.
+
+**Read.** `VerificationService.java`, method `record`, and the test `twoConfirmationsAtOnceAreBothCounted` in `VerificationTest.java`. Without the lock, that test fails.
+
+**Interview questions**
+
+1. *Why does the unique rule in the database not solve this?* It stops one person from voting twice. Here two different people vote once each, so no rule is broken. The mistake is in the counting.
+2. *What if a deciding "fixed" and a "not fixed" arrive together?* The lock puts them in order. The first one changes the status, and the second is told that the issue is no longer waiting.
+3. *Does the lock make the app slow?* No. Only votes on the same issue wait for each other, and only for a few milliseconds.
+
+## 12. A job that closes issues after 7 days
+
+**Problem.** Nobody presses a button when 7 days are over. And if two copies of the server run, both may try to close the same issue.
+
+**Our solution.** Every 10 minutes a scheduled job looks for repairs that are older than 7 days. It locks the rows it takes and **skips** rows that someone else holds (`FOR UPDATE SKIP LOCKED`). A closed issue no longer matches the search, so running the job twice does no harm.
+
+**Example.** Servers A and B start the job together. A locks issue 5. B skips it. A closes it. In the next run, neither finds issue 5.
+
+**Read.** `VerificationService.java`, method `closeUnanswered`, and `lockResolvedBefore` in `CivicIssueRepository.java`.
+
+**Interview questions**
+
+1. *How do you test 7 days without waiting?* The code never asks the computer for the time directly. It asks a `Clock` object. The test passes in its own clock and moves it forward.
+2. *What does `SKIP LOCKED` do?* It leaves out rows that are locked by someone else, instead of waiting for them. That fits jobs where another worker is already handling the row.
+3. *Why store why it was closed, and not just "closed"?* "Verified" and "nobody answered" are very different results. Mixing them would make the success rate look better than it is.
+
+## 13. Who may see a photo
+
+**Problem.** Photos can show faces or homes. An admin, the worker, the reporters and the public must each see different ones.
+
+**Our solution.** Every photo starts private. The public address returns a photo only if an admin approved it **and** its issue is on the public map. For signed-in people, small rules each answer "may this person see it?", and one yes is enough.
+
+**Example.** The after-photo of issue 5: its reporters can see it, because they judge the repair. A visitor gets "not found" until the admin approves it.
+
+**Read.** `backend/src/main/java/com/civicfix/media/domain/ImageService.java` (`load` and `loadPublic`) and `PhotoAccess.java`.
+
+**Interview questions**
+
+1. *Why answer "not found" instead of "not allowed"?* "Not allowed" would confirm that the photo exists. "Not found" tells a stranger nothing.
+2. *Why is `PhotoAccess` an interface?* Reports and tasks know who their people are, but they already use the photo module. If the photo module also used them, there would be a circle. With an interface, they plug their rules in from outside.
+3. *Why does the server not let browsers store approved photos?* If an admin takes an approval back, the photo should disappear at once, and not live on in a cache.

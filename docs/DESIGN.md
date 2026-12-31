@@ -130,10 +130,12 @@ com.civicfix
   common/        errors, security config, paging, clock
   identity/      users, tokens
   report/        submission, nearby suggestions
-  issue/         lifecycle, merge, priority, verification
+  issue/         lifecycle, history, priority
   workforce/     departments, workers, assignments
   review/        admin queue, issue details, merge; sits above the modules it combines
   media/         validation, metadata stripping, storage
+  verification/  confirming or disputing a repair, automatic closing
+  publicmap/     the public map with approved photos
   notification/  in-app messages, escalation jobs
   analytics/     read-only queries
 ```
@@ -369,20 +371,22 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | GET /issues/nearby?lat&lng&categoryId | signed in | `sameCategory`: duplicate candidates. `otherCategories`: a hint, within 15 m |
 | POST /reports | signed in | Multipart. Optional `joinIssueId`, or `seenIssueIds` for nearby issues that are different; needs `Idempotency-Key`. 409 with `candidates` if an unseen issue is nearby |
 | GET /reports/mine | signed in | Own reports with issue status |
-| GET /images/{id} | uploader, issue's admins | One private photo. Assigned workers gain access in milestone 5 |
-| GET /public/issues?bbox&category&status | public | Map data: no identities, descriptions or photos, and points rounded to about 11 m. Rejected and merged issues are hidden |
+| GET /images/{id} | uploader, issue's admins, its current worker; after-photos also its reporters | One private photo |
+| GET /public/photos/{id} | public | One approved photo of an issue that is on the public map |
+| GET /public/issues?bbox&category&status | public | Map data: no identities or descriptions, only approved photos, and points rounded to about 11 m. Rejected and merged issues are hidden |
 | GET /issues/{id} | issue's admins | Details, without reporter names, and the actions its status allows |
 | GET /issues/{id}/timeline | its reporters and admins | Status history, without saying who acted |
 | GET /issues?status&departmentId | admin | Work queue |
 | POST /issues/{id}/review | dept admin | Accept, set severity, approve photos |
+| POST /issues/{id}/photos | dept admin | Approve report photos and after-photos, in any status |
 | POST /issues/{id}/reject | dept admin | Reason required |
 | POST /issues/{id}/merge | dept admin | Body: `targetIssueId` |
 | POST /issues/{id}/assign | dept admin | Body: `workerId`; also reassigns |
 | POST /issues/{id}/transfer | dept admin | Body: `departmentId`. **Not built yet** |
-| GET /worker/tasks | worker | Active assignments |
+| GET /worker/tasks, /worker/tasks/{id} | worker | Own active assignments |
 | POST /issues/{id}/start | assigned worker | Begin work |
 | POST /issues/{id}/resolve | assigned worker | After-photo required |
-| POST /issues/{id}/verification | reporter | Confirm, or dispute with photo |
+| GET, POST /issues/{id}/verification | reporter | The repair and its votes; confirm, or dispute with photo. Sends the `round` it judges |
 | GET /notifications, POST /notifications/{id}/read | signed in | Notification centre |
 | GET /analytics/summary | admin | Dashboard numbers |
 | GET /admin/users, POST /admin/users/role | admin | Staff list; give or remove a role by email |
@@ -403,6 +407,7 @@ stateDiagram-v2
   UNDER_REVIEW --> REJECTED: reason given
   ASSIGNED --> IN_PROGRESS: worker starts
   ASSIGNED --> UNDER_REVIEW: transferred
+  IN_PROGRESS --> ASSIGNED: given to another worker
   IN_PROGRESS --> RESOLVED: after photo
   RESOLVED --> CLOSED: confirmed or window ends
   RESOLVED --> UNDER_REVIEW: disputed
@@ -411,13 +416,15 @@ stateDiagram-v2
 ```
 
 - **Verified and Reopened are events, not resting states.** The spec listed them as statuses, but nothing waits in either one. The timeline still shows both, using `closure_reason` and `reopen_count`.
-- **Confirm:** when more than half of distinct reporters confirm the current round, close as `CITIZEN_VERIFIED`.
-- **Dispute:** any reporter can dispute with a photo and reopen the issue immediately. The round's votes stay on record, and `due_at` is reset.
-- **Repeat failure:** from the second reopening, also escalate to the super admin.
-- **Silence:** after 7 days close as `UNVERIFIED`.
+- **Who answers:** distinct reporters who are citizens. Staff may report problems but not judge the work (section 5), so they are left out of the count too; otherwise a majority could be out of reach. Each person answers once per round, and the answer is final.
+- **Confirm:** when more than half of them confirm the current round, close as `CITIZEN_VERIFIED`. Exactly half is not enough.
+- **Dispute:** any reporter can dispute with a photo and reopen the issue immediately. The photo and comment are for the team only. The round's votes stay on record, and `due_at` is reset.
+- **Repeat failure:** from the second reopening, also escalate to the super admin. *Built in milestone 6, with the other escalations; until then the queue shows how often an issue was reopened.*
+- **Silence:** after 7 days without a majority, close as `UNVERIFIED`, even if some confirmed. A job checks every 10 minutes, and an answer still counts until it has run. `VERIFICATION_WINDOW` changes the 7 days.
+- **Possible failed repair:** a new issue of the same category, within its radius, that arrives while a repaired one awaits confirmation stays separate. The admin sees a hint on both.
 - **Nearby and joining:** an issue is suggested, and can be joined, while it is `REPORTED`, `UNDER_REVIEW`, `ASSIGNED` or `IN_PROGRESS`, within its category's radius, and once per person. Reporters vote on the fix, so the server checks this again when someone joins.
 - **Other categories:** people file one problem under different categories. Open issues of other categories within 15 m are shown separately and never block sending. To join one, the citizen switches to its category.
-- **Merge:** allowed before `RESOLVED`, for both issues, and also across categories. The surviving issue keeps its own category and department. The admin must be allowed to manage both issues, so merging across departments needs a super admin. The absorbed issue becomes `CLOSED` with reason `MERGED`, and its active assignment ends. This is the one direct path to `CLOSED` not shown above.
+- **Merge:** allowed before `RESOLVED`, for both issues, and also across categories. The surviving issue keeps its own category and department. The admin must be allowed to manage both issues, so merging across departments needs a super admin. The absorbed issue becomes `CLOSED` with reason `MERGED`, and its active assignment ends. Photos and votes of earlier repairs stay with the absorbed issue. This is the one direct path to `CLOSED` not shown above.
 - **Recurrence:** a closed issue never reopens. A new report at the same place creates a new issue, which is what makes recurring problems visible.
 - **Overdue:** past `due_at`, escalate to the department admin; at twice the SLA, to the super admin.
 
@@ -445,7 +452,7 @@ These weights are starting guesses. To calibrate, ask the pilot's admins to rank
 | Two admins act on one issue | Each action sends the `version` it was based on. The server locks the row, compares, and the loser gets 409. Unique active-assignment index as a backstop. |
 | Phone GPS is inaccurate | Store accuracy, let the user move the pin, and suggest duplicates instead of merging automatically. |
 | Radius differs by problem | Per-category `duplicate_radius_m`: start near 20 m for potholes and 50 m for garbage, then tune. |
-| Fake resolution photos | Require a new photo taken on site and flag a location far from the issue. This discourages cheating but cannot prove work, since location can be faked. Citizen verification is the real check. |
+| Fake resolution photos | Require a new photo taken on site and flag a location far from the issue (*the flag is not built yet*). This discourages cheating but cannot prove work, since location can be faked. Citizen verification is the real check. |
 | Unsafe uploads | Check file signature, cap size and pixel count, re-encode to JPEG (which drops metadata), use random names, and serve with `nosniff`. |
 | Faces and number plates in photos | Photos stay private until an admin approves them. |
 | Scheduled jobs run twice with two instances | Unique keys make escalation repeatable; claim rows with `FOR UPDATE SKIP LOCKED`. |
@@ -461,14 +468,10 @@ Eight milestones, worked through in order. Each one ships a usable slice **with 
 2. **Report submission with a pin picker, images, My Reports.** Done when: a phone can submit a photo report, also when GPS is blocked.
 3. **Issue map, nearby search, join, idempotency, locking.** Done when: the concurrent-submission test passes.
 4. **Review, reject, merge, assign.** Done when: an admin can process a queue. **Built**, except moving an issue to another department and editing departments and categories.
-5. **Worker flow, resolve, verification, reopening.** Done when: full lifecycle works end to end.
+5. **Worker flow, resolve, verification, reopening.** Done when: full lifecycle works end to end. **Built.**
 6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action.
 7. **Dashboard, public map, load test.** Done when: Section 4 targets are measured and written down.
 8. **Deploy, backup and restore, pilot.** Done when: ten real people have used it.
-
-### Next up
-
-- A new report near an issue awaiting confirmation (`RESOLVED`): keep it separate for now. In milestone 5, show it to the admin as a sign that the fix may have failed.
 
 If scope has to shrink, cut in this order: dashboard charts, transfer, priority breakdown UI. Never cut verification or the concurrency tests; they are the point of the project.
 
@@ -494,4 +497,4 @@ If scope has to shrink, cut in this order: dashboard charts, transfer, priority 
 2. Is the 7-day verification window right for that place?
 3. Should workers be allowed to decline an assignment?
 
-None of these blocks milestones 1 to 4.
+None of these blocks milestones 1 to 5.
