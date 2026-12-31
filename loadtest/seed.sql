@@ -1,4 +1,4 @@
--- 100,000 issues around Hyderabad, always the same ones. Only for the load test database: see run.mjs.
+-- As many issues around Hyderabad as :issues says, always the same ones. Only for the load test database: see run.mjs.
 -- Every "random" value is a hash of the row number and a name, so the plan or the order never changes it.
 -- Only the dates move, because they count back from today.
 \set ON_ERROR_STOP on
@@ -33,7 +33,7 @@ WITH base AS (
   SELECT i, pg_temp.r(i, 'status') AS s, 730 * pg_temp.r(i, 'age') AS age_days,
          pg_temp.r(i, 'spread') < 0.25 AS anywhere,
          floor(60 * pg_temp.r(i, 'place') ^ 2)::int AS place, pg_temp.r(i, 'kind') AS k
-  FROM generate_series(1, 100000) i
+  FROM generate_series(1, :issues) i
 ), placed AS (
   SELECT b.i, b.s, b.age_days, kind.id AS category_id, kind.department_id, kind.sla_hours,
          now() - make_interval(secs => b.age_days * 86400) AS created_at,
@@ -76,14 +76,15 @@ FROM draft;
 
 -- Most issues have one report, a few have up to eight. A merged issue has none: they moved away.
 INSERT INTO report (issue_id, reporter_id, description, location, gps_accuracy_m, idempotency_key, created_at)
-SELECT i, 1000001 + (floor(20000 * pg_temp.r(i, 'who'))::int + n * 37) % 20000, 'Seeded for the load test',
+SELECT i, 1000001 + (floor(20000 * pg_temp.r(i, 'who'))::int + n * 37) % 20000, 'House ' || 1 + (i * 7 + n) % 9999 || ', street ' || 1 + i % 4999 || '. ' ||
+         (ARRAY['It smells and people walk around it.', 'Dangerous at night.', 'It has been like this for weeks.', 'Children pass here every day.'])[1 + i % 4],
        ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography, 5 + 20 * pg_temp.r(i, 'gps'),
        md5(i || ':' || n)::uuid, created_at + make_interval(mins => n * 90)
 FROM draft, generate_series(0, floor(8 * pg_temp.r(i, 'people') ^ 6)::int) n
 WHERE outcome <> 'MERGED'
 ORDER BY i, n;
 
--- Photo rows without files: the four measured requests never open one.
+-- Photo rows without files: the measured requests never open one.
 INSERT INTO image (issue_id, report_id, uploaded_by, kind, storage_key, is_public, created_at)
 SELECT issue_id, id, reporter_id, 'REPORT', 'load/' || id, pg_temp.r(id, 'approved') < 0.6, created_at FROM report;
 INSERT INTO image (issue_id, uploaded_by, kind, storage_key, is_public, resolution_round, created_at)
@@ -100,6 +101,13 @@ SELECT id, NULL, 'REPORTED', created_at FROM civic_issue
 UNION ALL
 SELECT id, 'REPORTED', status, coalesce(closed_at, resolved_at, created_at) FROM civic_issue WHERE status <> 'REPORTED';
 
-SELECT setval(pg_get_serial_sequence('civic_issue', 'id'), 100000);
+-- The app would send these notices by itself, 50 at a time. For a million issues that takes an hour.
+INSERT INTO escalation (issue_id, round, level, reason, created_at)
+SELECT i.id, i.reopen_count, level, 'OVERDUE', i.due_at
+FROM civic_issue i JOIN category c ON c.id = i.category_id, generate_series(1, 2) level
+WHERE i.status IN ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')
+  AND i.due_at + make_interval(hours => c.sla_hours * (level - 1)) <= now();
+
+SELECT setval(pg_get_serial_sequence('civic_issue', 'id'), :issues);
 SELECT setval(pg_get_serial_sequence('app_user', 'id'), 3000000);
 COMMIT;

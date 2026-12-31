@@ -1,0 +1,190 @@
+{
+  "users": 10,
+  "warmUpMs": 4000,
+  "rounds": 3,
+  "roundMs": 4000,
+  "results": {
+    "nearby": {
+      "requests": 8549,
+      "perSecond": 710.1,
+      "p50": 13.7,
+      "p95": 21.3,
+      "p99": 25.8,
+      "p95ByRound": [
+        22,
+        21.4,
+        20.2
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 0.2
+    },
+    "map-opening": {
+      "requests": 3081,
+      "perSecond": 255.6,
+      "p50": 35,
+      "p95": 64.6,
+      "p99": 89.4,
+      "p95ByRound": [
+        69.3,
+        66.5,
+        44.5
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 5.2
+    },
+    "map-all": {
+      "requests": 3223,
+      "perSecond": 266.9,
+      "p50": 35.9,
+      "p95": 49.4,
+      "p99": 72.1,
+      "p95ByRound": [
+        50.4,
+        48.7,
+        48.6
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 5.2
+    },
+    "map-zoomed": {
+      "requests": 3541,
+      "perSecond": 292.3,
+      "p50": 30.9,
+      "p95": 79.5,
+      "p99": 112,
+      "p95ByRound": [
+        77.2,
+        78.4,
+        81.7
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 18.7
+    },
+    "queue": {
+      "requests": 1914,
+      "perSecond": 157.6,
+      "p50": 61,
+      "p95": 84,
+      "p99": 100.7,
+      "p95ByRound": [
+        85.1,
+        81.9,
+        84.6
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 13.5
+    },
+    "queue-search": {
+      "requests": 995,
+      "perSecond": 80.9,
+      "p50": 119.9,
+      "p95": 173.7,
+      "p99": 196.5,
+      "p95ByRound": [
+        183.7,
+        167.6,
+        162.6
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 9.9
+    },
+    "queue-all": {
+      "requests": 1710,
+      "perSecond": 140.4,
+      "p50": 67.2,
+      "p95": 107.6,
+      "p99": 125.8,
+      "p95ByRound": [
+        84.8,
+        120.1,
+        96.9
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 13.5
+    },
+    "dashboard": {
+      "requests": 7331,
+      "perSecond": 609.1,
+      "p50": 15.8,
+      "p95": 22.1,
+      "p99": 29.2,
+      "p95ByRound": [
+        22.9,
+        22.5,
+        21
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 2
+    },
+    "totals": {
+      "requests": 43789,
+      "perSecond": 3648.4,
+      "p50": 2.4,
+      "p95": 4.9,
+      "p99": 7.7,
+      "p95ByRound": [
+        5.2,
+        5.7,
+        4
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 0.1
+    },
+    "issue-page": {
+      "requests": 10634,
+      "perSecond": 883.7,
+      "p50": 10.4,
+      "p95": 19.2,
+      "p99": 32.7,
+      "p95ByRound": [
+        20.9,
+        19.1,
+        17.4
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 0.3
+    },
+    "my-reports": {
+      "requests": 4683,
+      "perSecond": 388.3,
+      "p50": 23.2,
+      "p95": 41.2,
+      "p99": 60.6,
+      "p95ByRound": [
+        32.4,
+        38.3,
+        50
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 6
+    },
+    "report": {
+      "requests": 450,
+      "perSecond": 35.8,
+      "p50": 245.1,
+      "p95": 440.6,
+      "p99": 508.4,
+      "p95ByRound": [
+        495.9,
+        417.9,
+        276.5
+      ],
+      "errors": 7,
+      "errorKinds": {
+        "429": 7
+      },
+      "averageKb": 0
+    }
+  }
+}
