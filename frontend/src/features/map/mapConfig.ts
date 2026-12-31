@@ -1,4 +1,4 @@
-/** Where the map opens before a place is chosen: central Hyderabad. Change it to the pilot's location. */
+/** Where the map opens before a place is chosen: central Hyderabad. Change it for another city. */
 export const startView = { center: [17.385, 78.4867] as [number, number], zoom: 12 }
 
 /** A neighbourhood. */

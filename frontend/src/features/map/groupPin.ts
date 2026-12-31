@@ -1,8 +1,7 @@
 import { divIcon } from 'leaflet'
-import type { MapGroup } from '../../api/issues'
 
-/** A number for a part of the map with too many issues to show one by one. */
-export function groupPin({ count }: MapGroup) {
+/** A number for several issues that are too close together to show one by one. */
+export function groupPin(count: number) {
   const text = count < 1000 ? String(count) : `${(count / 1000).toFixed(count < 10_000 ? 1 : 0)}k`
   return divIcon({
     className: '',
