@@ -1,5 +1,5 @@
 import type { Dispute, StaffIssue } from './admin'
-import type { Place } from '../features/worker/place'
+import type { Place } from '../components/currentPlace'
 import { api } from './client'
 
 export interface TaskDetails {
