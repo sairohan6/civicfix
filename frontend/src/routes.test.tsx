@@ -140,7 +140,7 @@ test('older reports load on request', async () => {
   expect(screen.queryByRole('button', { name: 'Show older reports' })).not.toBeInTheDocument()
 })
 
-const mapIssue = { id: 1, category: 'Water leak', status: 'CLOSED', closureReason: 'UNVERIFIED', latitude: 17.4, longitude: 78.5, reportedAt: '2026-12-30T10:00:00Z' }
+const mapIssue = { id: 1, category: 'Water leak', status: 'CLOSED', closureReason: 'UNVERIFIED', latitude: 17.4, longitude: 78.5, reportedAt: '2026-12-30T10:00:00Z', photos: [{ id: 40, afterRepair: true }] }
 
 test('the map is public and lists what its pins show', async () => {
   const queries: { status?: string; category?: string }[] = []
@@ -155,6 +155,7 @@ test('the map is public and lists what its pins show', async () => {
   open('/map')
   expect(await screen.findByText('Closed, not verified', undefined, { timeout: 5000 })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /After photo of Water leak/ })).toHaveAttribute('href', '/api/v1/public/photos/40')
   expect(queries[0].status).not.toContain('CLOSED')
 
   const user = userEvent.setup()
