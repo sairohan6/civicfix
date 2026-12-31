@@ -2,7 +2,15 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+})
+
+window.scrollTo = () => {} // jsdom has none
+
+// Every test starts on a phone. jsdom would match everything.
+window.matchMedia = (media) => ({ matches: false, media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList
 
 // jsdom has no layout, so everything counts as visible.
 globalThis.IntersectionObserver = class {

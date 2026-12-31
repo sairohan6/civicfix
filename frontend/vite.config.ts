@@ -4,7 +4,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
 // The browser sees one origin, so the SameSite=Strict refresh cookie works and CORS is not needed.
-const proxy = { '/api': 'http://localhost:8081' }
+// API_URL points a second copy of the frontend at another backend, for example the browser tests'.
+const proxy = { '/api': process.env.API_URL ?? 'http://localhost:8081' }
 
 export default defineConfig(({ mode }) => ({
   // "npm run phone" only. Phones allow GPS and Secure cookies over HTTPS, so the development server
