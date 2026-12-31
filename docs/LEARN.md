@@ -377,3 +377,35 @@ The browser asks "how many unread?" every 30 seconds. This is called **polling**
 1. *Why not a normal index on latitude and longitude?* A normal index sorts by one value first. It finds a thin strip right around the city, and must check everything in it. GiST handles both directions together.
 2. *What does `EXPLAIN ANALYZE` show?* The steps PostgreSQL really took, with the rows, the time and the pages read for each step. "Index Scan" against "Seq Scan" shows whether an index was used.
 3. *Why not put an index on every column?* Each one takes space and must be updated on every write. Add one when a measured query needs it.
+
+## 22. Signing someone out at once
+
+**Problem.** The server does not store access tokens. It only checks the signature. So after we disable an account or change a password, an old token would still work for up to 15 minutes.
+
+**Our solution.** Each user row has a number, `session_version`. The token carries the number from the moment it was made. Every request compares the two. Disabling the account or changing the password raises the number, so all old tokens stop at once.
+
+**Example.** Your phone and laptop both have a token with version 3. You change the password on the laptop. The database now says 4. The laptop gets a new token with 4. The phone sends 3 and gets 401.
+
+**Read.** `authentication` in `backend/src/main/java/com/civicfix/common/security/SecurityConfig.java`, and `changePassword` in `backend/src/main/java/com/civicfix/identity/domain/AuthService.java`.
+
+**Interview questions**
+
+1. *Then why use a JWT at all?* It is a fair question. We already load the role from the token, but now we also do one lookup by primary key. We pay a very small cost for ending sessions immediately. An app that accepts a short delay can skip the lookup.
+2. *Why not keep a list of blocked tokens?* It must be stored, shared and cleaned up. One number per user does the same for all tokens of that user.
+3. *Why ask for the current password?* If you leave your phone unlocked, a stranger should not be able to take over the account.
+
+## 23. Login limits shared by all servers
+
+**Problem.** We counted wrong passwords in Java memory. Two servers would each allow the full number. And "check the count, test the password, then add one" has a gap: 100 guesses sent together all pass the check before anyone has counted.
+
+**Our solution.** The count is a row in PostgreSQL. We add one **before** testing the password, with a single `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`. PostgreSQL locks the row, so every attempt gets its own number. If the password is right, we take the attempt back.
+
+**Example.** The limit is 5 and 8 guesses arrive together on two servers. They get the numbers 1 to 8. The ones with 6, 7 and 8 are refused without testing the password.
+
+**Read.** `backend/src/main/java/com/civicfix/identity/domain/LoginAttemptLimiter.java` and its test, which uses two limiters at once.
+
+**Interview questions**
+
+1. *Why not Redis?* It would work well. But we already have a database that can count safely, and logins are rare. A new server to run needs a better reason.
+2. *Why count per account and address together?* If we counted only per account, anyone could lock you out by typing wrong passwords for your email.
+3. *Why store a hash of the email and address?* The table only needs to recognise them again. If it leaks, it does not list who tried to log in.
