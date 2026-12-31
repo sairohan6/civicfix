@@ -31,6 +31,12 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
     List<AppUser> findByRoleAndDepartmentIdAndEnabledTrueAndAvailableTrueOrderByFullName(
             Role role, Long departmentId);
 
+    @Query("""
+            select u.id from AppUser u
+            where u.role = :role and u.enabled and (:departmentId is null or u.departmentId = :departmentId)
+            """)
+    List<Long> findEnabledIds(Role role, Long departmentId);
+
     boolean existsByRole(Role role);
 
     /** One statement, so the check and the change cannot be separated. */
