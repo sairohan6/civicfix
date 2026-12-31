@@ -9,8 +9,8 @@ Rules: never touch the real data (container `civ-db-1`, port 5432, `backend/uplo
 - [x] Login limiter is in memory: wrong with two servers, and parallel guesses slip past it
 - [x] Rejection rate for admins (section 10): missing
 - [x] `ImageKind.BEFORE` is never used
-- [ ] No CSP or other headers for the web app itself
-- [ ] No 404 or no-permission page: unknown addresses silently go home
+- [x] No CSP or other headers for the web app itself
+- [x] No 404 or no-permission page: unknown addresses silently go home
 - [x] DESIGN.md: pilot, hosting and nightly backup no longer match
 
 ## 2. Features
@@ -20,14 +20,14 @@ Rules: never touch the real data (container `civ-db-1`, port 5432, `backend/uplo
 - [x] Demo data
 
 ## 3. Frontend
-- [ ] Tokens with dark mode, layout, landing page
-- [ ] Report steps with draft
-- [ ] Issue page for reporters and visitors
-- [ ] Map: clusters, filters, area search, list beside it
-- [ ] Admin workspace, dashboard charts, setup pages
-- [ ] Worker tasks
-- [ ] 404, no permission, account
-- [ ] Screenshots reviewed, Lighthouse
+- [x] Tokens with dark mode, layout, landing page
+- [x] Report steps with draft
+- [x] Issue page for reporters and visitors
+- [x] Map: clusters, filters, area search, list beside it
+- [x] Admin workspace, dashboard charts, setup pages
+- [x] Worker tasks
+- [x] 404, no permission, account
+- [x] Screenshots reviewed, Lighthouse
 
 ## 4. One million issues
 - [ ] Baseline, 10/50/100 users, mixed writes

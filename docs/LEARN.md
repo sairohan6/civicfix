@@ -409,3 +409,51 @@ The browser asks "how many unread?" every 30 seconds. This is called **polling**
 1. *Why not Redis?* It would work well. But we already have a database that can count safely, and logins are rare. A new server to run needs a better reason.
 2. *Why count per account and address together?* If we counted only per account, anyone could lock you out by typing wrong passwords for your email.
 3. *Why store a hash of the email and address?* The table only needs to recognise them again. If it leaks, it does not list who tried to log in.
+
+## 24. A report draft that survives
+
+**Problem.** You write a report on the street. The signal drops, or the phone closes the browser. Everything is gone, and you will not write it again.
+
+**Our solution.** Every answer is saved on the device as you go. Text goes to `localStorage`, which holds small strings. Photos go to IndexedDB, a small database in the browser that can hold files. The idempotency key (part 9) is saved too.
+
+**Example.** You press Send. The server saves the report, but the answer gets lost on the way back. You reload and send again with the **same** key. The server sees the key and returns the first report. There is still only one.
+
+**Read.** `frontend/src/features/report/draft.ts` and `usePhotos.ts`.
+
+**Interview questions**
+
+1. *Why two kinds of storage?* `localStorage` only holds text, about 5 MB, and it blocks the page while it writes. IndexedDB holds files and works in the background.
+2. *What about privacy on a shared phone?* The draft belongs to one account and is deleted when the report is sent or the person signs out.
+3. *What if storage is blocked, as in some private windows?* Then the form still works. It just cannot remember.
+
+## 25. Many pins on one map
+
+**Problem.** 500 pins in one city cover each other. A million would never load.
+
+**Our solution.** Two levels. Up to 500 issues in view: the server sends them all and the browser groups close ones into a number. More than 500: the server divides the view into a grid and sends only a count for each cell.
+
+**Example.** Zoomed out you see "12k". You click, the map zooms in, and it splits into smaller numbers, then into single pins.
+
+**Read.** `frontend/src/features/map/IssuePins.tsx`, and the grid query in `backend/src/main/java/com/civicfix/issue/data/CivicIssueRepository.java`.
+
+**Interview questions**
+
+1. *Why not always count on the server?* For a few pins, one answer from the server is enough for many zoom steps. The browser regroups them without a new request.
+2. *Why not always in the browser?* It would have to download every issue first.
+3. *What does the number stand for?* All matching issues in that place, not only the ones that were loaded.
+
+## 26. Light and dark from one set of names
+
+**Problem.** If each screen picks its own colours, dark mode means changing every screen, and some text becomes unreadable.
+
+**Our solution.** Screens only use names such as `surface`, `ink` and `primary`. One file gives each name a light and a dark value. A test calculates the contrast of every pair of text and background in both.
+
+**Example.** `bg-surface text-ink` is white with near-black text by day, and dark blue with near-white text at night. The component does not change.
+
+**Read.** `frontend/src/index.css`, `frontend/public/theme.js` and `frontend/src/tokens.test.ts`.
+
+**Interview questions**
+
+1. *Why is theme.js a separate script at the top?* It must run before the first paint, or the page flashes white. It is a file because our security policy forbids scripts written inside the HTML.
+2. *What is a contrast of 4.5 to 1?* The accessibility rule (WCAG AA) for normal text. It compares how bright two colours look.
+3. *Why not just invert everything?* Photos would look wrong and status colours would lose their meaning. We only do that to the map pictures.
