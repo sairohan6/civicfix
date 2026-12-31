@@ -10,6 +10,7 @@ import com.civicfix.identity.data.AppUserRepository;
 import com.civicfix.identity.data.RefreshTokenRepository;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Locale;
@@ -31,6 +32,9 @@ public class AuthService {
     private static final String EMAIL_TAKEN = "An account with this email already exists.";
     private static final String BAD_CREDENTIALS = "Email or password is incorrect.";
     private static final String SESSION_ENDED = "Your session has ended. Sign in again.";
+
+    /** How long a swapped refresh token still works, in case the answer with the new one got lost. */
+    private static final Duration SECOND_CHANCE = Duration.ofSeconds(30);
 
     private final AppUserRepository users;
     private final RefreshTokenRepository refreshTokens;
@@ -136,6 +140,9 @@ public class AuthService {
      * Swaps a refresh token for a new one. Presenting a token that was already swapped means two
      * parties hold it, so every session of that user is revoked.
      *
+     * <p>Unless the swap was only seconds ago. Then it is far more likely that the page was reloaded or
+     * the connection broke before the new token arrived, so the caller gets another one.
+     *
      * <p>{@code noRollbackFor} matters: without it, the exception would undo that revocation.
      */
     @Transactional(noRollbackFor = UnauthorizedException.class)
@@ -143,14 +150,17 @@ public class AuthService {
         Instant now = clock.instant();
         RefreshToken token = refreshTokens.findForUpdate(Hashes.sha256(rawToken))
                 .orElseThrow(() -> new UnauthorizedException(SESSION_ENDED));
-        if (token.isRevoked()) {
+        boolean answerLost = token.wasReplacedAfter(now.minus(SECOND_CHANCE));
+        if (token.isRevoked() && !answerLost) {
             refreshTokens.revokeAllForUser(token.getUserId(), now);
             throw new UnauthorizedException(SESSION_ENDED);
         }
         if (token.isExpired(now)) {
             throw new UnauthorizedException(SESSION_ENDED);
         }
-        token.revoke(now);
+        if (!answerLost) {
+            token.replace(now);
+        }
         AppUser user = users.findById(token.getUserId())
                 .filter(AppUser::isEnabled)
                 .orElseThrow(() -> new UnauthorizedException(SESSION_ENDED));
@@ -159,7 +169,10 @@ public class AuthService {
 
     @Transactional
     public void logout(String rawToken) {
-        refreshTokens.findForUpdate(Hashes.sha256(rawToken)).ifPresent(token -> token.revoke(clock.instant()));
+        refreshTokens.findForUpdate(Hashes.sha256(rawToken)).ifPresent(token -> {
+            token.revoke(clock.instant());
+            refreshTokens.endSecondChances(token.getUserId());
+        });
     }
 
     private Session startSession(AppUser user) {
