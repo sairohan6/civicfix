@@ -1,13 +1,12 @@
 package com.civicfix.report.api;
 
 import com.civicfix.common.validation.TextLength;
+import com.civicfix.common.web.Uploads;
 import com.civicfix.report.domain.NewReport;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -50,16 +49,8 @@ record SubmitReportRequest(
         return new NewReport(
                 idempotencyKey, categoryId, description.strip().replace("\r\n", "\n"),
                 latitude, longitude, gpsAccuracyM,
-                photos.stream().map(SubmitReportRequest::bytes).toList(),
+                Uploads.bytes(photos),
                 joinIssueId, seenIssueIds == null ? Set.of() : Set.copyOf(seenIssueIds));
-    }
-
-    private static byte[] bytes(MultipartFile file) {
-        try {
-            return file.getBytes();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     @Override

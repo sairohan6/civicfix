@@ -37,6 +37,10 @@ public class Image {
     @Column(name = "is_public", nullable = false)
     private boolean publiclyVisible = false;
 
+    /** For after-photos and dispute photos: the attempt they belong to. */
+    @Column(updatable = false)
+    private Integer resolutionRound;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -51,6 +55,22 @@ public class Image {
         image.storageKey = storageKey;
         image.createdAt = createdAt;
         return image;
+    }
+
+    static Image ofRound(
+            Long issueId, Long uploadedBy, ImageKind kind, int round, String storageKey, Instant createdAt) {
+        Image image = ofReport(issueId, null, uploadedBy, storageKey, createdAt);
+        image.kind = kind;
+        image.resolutionRound = round;
+        return image;
+    }
+
+    ImageKind getKind() {
+        return kind;
+    }
+
+    Integer getResolutionRound() {
+        return resolutionRound;
     }
 
     public Long getId() {

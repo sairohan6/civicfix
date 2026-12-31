@@ -94,6 +94,10 @@ public class ReportService {
         return reports.findByIssueIdOrderByCreatedAtAscIdAsc(issueId);
     }
 
+    public List<Long> reporterIds(long issueId) {
+        return reports.findReporterIds(issueId);
+    }
+
     public boolean hasReported(long userId, long issueId) {
         return reports.existsByIssueIdAndReporterId(issueId, userId);
     }

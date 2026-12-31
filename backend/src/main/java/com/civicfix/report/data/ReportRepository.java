@@ -34,6 +34,9 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
         Long getReporters();
     }
 
+    @Query("select distinct r.reporterId from Report r where r.issueId = :issueId")
+    List<Long> findReporterIds(long issueId);
+
     List<Report> findByIssueIdOrderByCreatedAtAscIdAsc(Long issueId);
 
     @Modifying
