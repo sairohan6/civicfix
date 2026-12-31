@@ -4,6 +4,8 @@ import com.civicfix.identity.data.AppUserRepository;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -28,6 +30,17 @@ public class UserService {
                 .filter(AppUser::isEnabled)
                 .filter(u -> u.getRole() == Role.DEPT_ADMIN || u.getRole() == Role.SUPER_ADMIN)
                 .map(u -> new Admin(u.getId(), u.getDepartmentId()));
+    }
+
+    public void requireWorker(long userId) {
+        users.findById(userId).filter(u -> u.isEnabled() && u.getRole() == Role.WORKER)
+                .orElseThrow(() -> new AccessDeniedException("Not a worker"));
+    }
+
+    public Set<Long> citizensAmong(Collection<Long> ids) {
+        return users.findAllById(ids).stream()
+                .filter(u -> u.isEnabled() && u.getRole() == Role.CITIZEN)
+                .map(AppUser::getId).collect(Collectors.toSet());
     }
 
     /** Without a department: the staff of all of them. */

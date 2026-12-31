@@ -52,3 +52,6 @@ civicfix:
     orphan-cleanup-cron: "0 30 3 * * *"
   reports:
     max-per-hour: 10
+  verification:
+    window: ${VERIFICATION_WINDOW:7d}
+    closing-cron: "0 */10 * * * *"
