@@ -57,6 +57,30 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
     List<MapRow> findInBox(double west, double south, double east, double north,
             Collection<String> statuses, Long categoryId, int limit);
 
+    /**
+     * The same issues, counted in a grid over the box. The middle is that of the issues, not of the cell,
+     * so a number stands where the problems are.
+     */
+    @Query(nativeQuery = true, value = """
+            select count(*) as count, avg(ST_Y(place)) as latitude, avg(ST_X(place)) as longitude
+            from (
+              select cast(i.location as geometry) as place from civic_issue i
+              where cast(i.location as geometry) && ST_MakeEnvelope(:west, :south, :east, :north, 4326)
+                and i.status in (:statuses)
+                and i.closure_reason is distinct from 'MERGED'
+                and (:categoryId is null or i.category_id = :categoryId)
+            ) found
+            group by width_bucket(ST_X(place), :west, :east, :columns), width_bucket(ST_Y(place), :south, :north, :rows)
+            """)
+    List<GroupRow> countInBox(double west, double south, double east, double north,
+            Collection<String> statuses, Long categoryId, int columns, int rows);
+
+    interface GroupRow {
+        Long getCount();
+        Double getLatitude();
+        Double getLongitude();
+    }
+
     interface NearbyRow {
         Long getId();
         Long getCategoryId();

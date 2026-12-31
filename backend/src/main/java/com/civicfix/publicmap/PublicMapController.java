@@ -5,6 +5,7 @@ import com.civicfix.issue.domain.ClosureReason;
 import com.civicfix.issue.domain.IssueService;
 import com.civicfix.issue.domain.IssueStatus;
 import com.civicfix.issue.domain.MapBox;
+import com.civicfix.issue.domain.MapGroup;
 import com.civicfix.issue.domain.MapIssue;
 import com.civicfix.media.domain.ImageKind;
 import com.civicfix.media.domain.ImageService;
@@ -27,7 +28,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/public/issues")
 class PublicMapController {
 
+    /** Up to this many, the map shows every issue. Above it, only counts would be honest. */
     static final int MAX_ISSUES = 500;
+
+    /** For the list below a map that shows counts. */
+    static final int NEWEST = 20;
 
     /** Rejected reports may be spam or abuse, so they are never shown publicly. */
     private static final Set<IssueStatus> VISIBLE = EnumSet.complementOf(EnumSet.of(IssueStatus.REJECTED));
@@ -67,8 +72,19 @@ class PublicMapController {
         }
     }
 
-    /** {@code truncated} tells the map to ask people to zoom in. */
-    record PublicIssues(List<PublicIssue> items, boolean truncated) {}
+    record Group(long count, double latitude, double longitude) {
+
+        static Group from(MapGroup g) {
+            // Rounded too: the middle of a single issue is its exact place.
+            return new Group(g.count(), PublicIssue.blur(g.latitude()), PublicIssue.blur(g.longitude()));
+        }
+    }
+
+    /**
+     * @param items every issue in the box, or only the newest ones if there are groups
+     * @param groups empty unless there are too many issues to show one by one
+     */
+    record PublicIssues(long total, List<PublicIssue> items, List<Group> groups) {}
 
     private final IssueService issues;
     private final ImageService images;
@@ -87,11 +103,15 @@ class PublicMapController {
         if (!VISIBLE.containsAll(wanted)) {
             throw new InvalidFieldException("status", "Rejected issues are not public.");
         }
-        List<MapIssue> found = issues.inBox(MapBox.parse(bbox), wanted, category, MAX_ISSUES + 1);
-        List<MapIssue> shown = found.stream().limit(MAX_ISSUES).toList();
+        MapBox box = MapBox.parse(bbox);
+        List<MapIssue> found = issues.inBox(box, wanted, category, MAX_ISSUES + 1);
+        List<Group> groups = found.size() <= MAX_ISSUES ? List.of()
+                : issues.groupsInBox(box, wanted, category).stream().map(Group::from).toList();
+        List<MapIssue> shown = groups.isEmpty() ? found : found.subList(0, NEWEST);
         Map<Long, List<PublicPhoto>> photos = images.approved(shown.stream().map(MapIssue::id).toList());
         return new PublicIssues(
+                groups.isEmpty() ? found.size() : groups.stream().mapToLong(Group::count).sum(),
                 shown.stream().map(i -> PublicIssue.from(i, photos.getOrDefault(i.id(), List.of()))).toList(),
-                found.size() > MAX_ISSUES);
+                groups);
     }
 }

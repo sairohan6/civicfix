@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 @IntegrationTest
 class PublicMapTest {
@@ -19,6 +20,9 @@ class PublicMapTest {
 
     @Autowired
     ReportTestClient client;
+
+    @Autowired
+    JdbcClient jdbc;
 
     private long pothole;
     private long garbage;
@@ -70,6 +74,32 @@ class PublicMapTest {
         assertThat(ids(BOX + "&status=REPORTED,ASSIGNED")).containsExactly(shown);
         assertThat(ids(BOX + "&status=CLOSED")).containsExactly(verified);
         assertThat(client.get(null, BOX + "&status=REJECTED").status()).isEqualTo(400);
+    }
+
+    @Test
+    void aCrowdedMapCountsEveryIssueInsteadOfHidingSome() {
+        crowd(500, 78.45);
+        var full = client.get(null, BOX);
+        assertThat(full.<List<Object>>read("$.items")).hasSize(500);
+        assertThat(full.<List<Object>>read("$.groups")).isEmpty();
+
+        crowd(1, 78.5512345); // alone in its part of the map
+        var crowded = client.get(null, BOX);
+        assertThat(crowded.<Integer>read("$.total")).isEqualTo(501);
+        assertThat(crowded.<List<Object>>read("$.items")).hasSize(20);
+        assertThat(crowded.<List<Integer>>read("$.groups[*].count")).containsExactlyInAnyOrder(500, 1);
+        // Even a group of one does not give away the exact place.
+        assertThat(crowded.<List<Double>>read("$.groups[?(@.count == 1)].longitude")).containsExactly(78.5512);
+
+        assertThat(client.get(null, BOX + "&category=" + garbage).<Integer>read("$.total")).isZero();
+    }
+
+    private void crowd(int count, double longitude) {
+        jdbc.sql("""
+                insert into civic_issue (category_id, department_id, location, due_at)
+                select c.id, c.department_id, ST_SetSRID(ST_MakePoint(?, 17.41), 4326)::geography, now()
+                from category c, generate_series(1, ?) where c.id = ?
+                """).params(longitude, count, pothole).update();
     }
 
     @ParameterizedTest

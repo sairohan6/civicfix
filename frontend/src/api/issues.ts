@@ -32,8 +32,11 @@ export interface PublicIssue {
 }
 
 export interface PublicIssues {
+  total: number
+  /** Every issue in view, or only the newest if there are groups. */
   items: PublicIssue[]
-  truncated: boolean
+  /** Counts for each part of the map. Empty unless there are too many issues to show one by one. */
+  groups: MapGroup[]
 }
 
 export interface MapQuery {
@@ -48,6 +51,12 @@ export async function getNearbyIssues(
 ): Promise<NearbyGroups> {
   const params = { categoryId, lat: place.latitude, lng: place.longitude }
   return (await api.get<NearbyGroups>('/issues/nearby', { params, signal })).data
+}
+
+export interface MapGroup {
+  count: number
+  latitude: number
+  longitude: number
 }
 
 export const publicPhotoUrl = (id: number) => `/api/v1/public/photos/${id}`
