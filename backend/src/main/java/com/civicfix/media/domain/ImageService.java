@@ -85,6 +85,28 @@ public class ImageService {
                 .toList());
     }
 
+    /** @param location null if it was not shared */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void attachRepair(
+            List<String> storageKeys, long issueId, long workerId, int round, RepairLocation location) {
+        images.saveAll(storageKeys.stream()
+                .map(key -> Image.ofRepair(issueId, workerId, round, key, location, clock.instant()))
+                .toList());
+    }
+
+    /**
+     * Where each issue's current repair was photographed from. Issues without a repair or without a
+     * shared location are left out.
+     *
+     * @param rounds the current round by issue
+     */
+    public Map<Long, RepairLocation> repairLocations(Map<Long, Integer> rounds) {
+        return images.findByIssueIdInAndKind(rounds.keySet(), ImageKind.AFTER).stream()
+                .filter(i -> i.getResolutionRound().equals(rounds.get(i.getIssueId())))
+                .filter(i -> i.getRepairLocation() != null)
+                .collect(Collectors.toMap(Image::getIssueId, Image::getRepairLocation, (first, same) -> first));
+    }
+
     public List<Long> idsOfRound(long issueId, ImageKind kind, int round) {
         return idsByRound(issueId, kind).getOrDefault(round, List.of());
     }

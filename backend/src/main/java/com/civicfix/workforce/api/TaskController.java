@@ -3,9 +3,12 @@ package com.civicfix.workforce.api;
 import com.civicfix.common.security.CurrentUser;
 import com.civicfix.common.web.Uploads;
 import com.civicfix.issue.domain.StaffIssue;
+import com.civicfix.workforce.domain.SentFrom;
 import com.civicfix.workforce.domain.TaskDetails;
 import com.civicfix.workforce.domain.TaskService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
@@ -33,7 +36,24 @@ class TaskController {
             @NotNull Long version,
             @NotNull(message = "Add at least one photo of the finished work.")
             @Size(min = 1, max = 3, message = "Add 1 to 3 photos.")
-            List<MultipartFile> photos) {}
+            List<MultipartFile> photos,
+
+            /* All three, or none if the browser gave no location. */
+            @DecimalMin("-90") @DecimalMax("90") Double latitude,
+            @DecimalMin("-180") @DecimalMax("180") Double longitude,
+            @DecimalMin("0") @DecimalMax("10000000") Double accuracyM) {
+
+        SentFrom sentFrom() {
+            return latitude == null || longitude == null || accuracyM == null
+                    ? null : new SentFrom(latitude, longitude, accuracyM);
+        }
+
+        /** The worker's location must not end up in a log. */
+        @Override
+        public String toString() {
+            return "ResolveRequest[version=" + version + "]";
+        }
+    }
 
     private final TaskService tasks;
 
@@ -60,6 +80,6 @@ class TaskController {
     @PostMapping(path = "/issues/{id}/resolve", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void resolve(@PathVariable long id, @Valid @ModelAttribute ResolveRequest r, @AuthenticationPrincipal Jwt jwt) {
-        tasks.resolve(CurrentUser.id(jwt), id, r.version(), Uploads.bytes(r.photos()));
+        tasks.resolve(CurrentUser.id(jwt), id, r.version(), Uploads.bytes(r.photos()), r.sentFrom());
     }
 }

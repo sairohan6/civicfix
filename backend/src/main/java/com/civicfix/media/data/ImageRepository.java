@@ -15,6 +15,8 @@ public interface ImageRepository extends JpaRepository<Image, Long> {
 
     List<Image> findByIssueIdInAndPubliclyVisibleTrueOrderById(Collection<Long> issueIds);
 
+    List<Image> findByIssueIdInAndKind(Collection<Long> issueIds, ImageKind kind);
+
     List<Image> findByIssueIdAndKindInOrderById(Long issueId, Collection<ImageKind> kinds);
 
     List<Image> findByIssueIdAndKindOrderById(Long issueId, ImageKind kind);
