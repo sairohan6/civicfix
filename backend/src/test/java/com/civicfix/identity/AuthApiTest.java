@@ -171,19 +171,47 @@ class AuthApiTest {
         Cookie stolen = login().getCookie(COOKIE);
         Cookie current = refresh(stolen).getCookie(COOKIE);
 
+        clock.advance(Duration.ofSeconds(31));
+        Cookie next = refresh(current).getCookie(COOKIE);
         assertThat(refresh(stolen).getStatus()).isEqualTo(401);
-        assertThat(refresh(current).getStatus()).isEqualTo(401);
+        assertThat(refresh(next).getStatus()).isEqualTo(401);
+        assertThat(refresh(current).getStatus()).as("swapped a moment ago, but no second chance now").isEqualTo(401);
         assertThat(refresh(otherDevice).getStatus()).isEqualTo(401);
     }
 
     @Test
-    void simultaneousRefreshesWithOneTokenSucceedAtMostOnce() throws Exception {
+    void simultaneousRefreshesWithOneTokenSignNobodyOut() throws Exception {
         register(email);
+        Cookie otherDevice = login().getCookie(COOKIE);
         Cookie token = login().getCookie(COOKIE);
 
         List<Integer> statuses = together(8, () -> refresh(token).getStatus());
 
-        assertThat(statuses).containsOnly(200, 401).containsOnlyOnce(200);
+        assertThat(statuses).containsOnly(200);
+        assertThat(refresh(otherDevice).getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void aLostAnswerDoesNotSignAnyoneOut() throws Exception {
+        register(email);
+        Cookie otherDevice = login().getCookie(COOKIE);
+        Cookie token = login().getCookie(COOKIE);
+        refresh(token); // The page was reloaded before the new cookie arrived.
+
+        clock.advance(Duration.ofSeconds(29));
+        Cookie another = refresh(token).getCookie(COOKIE);
+        assertThat(refresh(another).getStatus()).isEqualTo(200);
+        assertThat(refresh(otherDevice).getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void signingOutAlsoEndsTheSecondChance() throws Exception {
+        register(email);
+        Cookie old = login().getCookie(COOKIE);
+        Cookie current = refresh(old).getCookie(COOKIE);
+        perform(post("/api/v1/auth/logout").cookie(current));
+
+        assertThat(refresh(old).getStatus()).isEqualTo(401);
     }
 
     @Test

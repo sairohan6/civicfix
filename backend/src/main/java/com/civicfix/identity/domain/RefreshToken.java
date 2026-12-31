@@ -27,6 +27,8 @@ public class RefreshToken {
 
     private Instant revokedAt;
 
+    private Instant replacedAt;
+
     protected RefreshToken() {}
 
     RefreshToken(Long userId, String tokenHash, Instant expiresAt) {
@@ -43,8 +45,18 @@ public class RefreshToken {
         return revokedAt != null;
     }
 
+    boolean wasReplacedAfter(Instant time) {
+        return replacedAt != null && replacedAt.isAfter(time);
+    }
+
     boolean isExpired(Instant now) {
         return !now.isBefore(expiresAt);
+    }
+
+    /** Swapped for a new one, which may get lost on the way. See {@link AuthService#refresh}. */
+    void replace(Instant now) {
+        revoke(now);
+        replacedAt = now;
     }
 
     void revoke(Instant now) {

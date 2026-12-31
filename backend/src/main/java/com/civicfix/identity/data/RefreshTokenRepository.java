@@ -17,8 +17,16 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     Optional<RefreshToken> findForUpdate(String tokenHash);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update RefreshToken t set t.revokedAt = :now where t.userId = :userId and t.revokedAt is null")
+    @Query("""
+            update RefreshToken t set t.revokedAt = coalesce(t.revokedAt, :now), t.replacedAt = null
+            where t.userId = :userId
+            """)
     void revokeAllForUser(Long userId, Instant now);
+
+    /** From now on, no swapped token of this user gets a second chance. */
+    @Modifying(flushAutomatically = true)
+    @Query("update RefreshToken t set t.replacedAt = null where t.userId = :userId and t.replacedAt is not null")
+    void endSecondChances(Long userId);
 
     @Modifying(flushAutomatically = true)
     @Query("""
