@@ -11,7 +11,9 @@ import { formatDate } from '../../components/formatDate'
 import { Select } from '../../components/Input'
 import { PageHeader } from '../../components/PageHeader'
 import { CardListSkeleton } from '../../components/Skeleton'
+import { isWaiting } from '../../components/isWaiting'
 import { StatusBadge } from '../../components/StatusBadge'
+import { FailedFixHint } from './FailedFixHint'
 
 const filters = {
   decide: { label: 'Needs a decision', statuses: 'REPORTED,UNDER_REVIEW' },
@@ -104,7 +106,7 @@ export function QueuePage() {
   )
 }
 
-function QueueCard({ item: { issue, reporters, worker }, department }: { item: QueueItem; department?: string }) {
+function QueueCard({ item: { issue, reporters, worker, mayBeFailedFixOf, newReportsNearby }, department }: { item: QueueItem; department?: string }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -121,11 +123,15 @@ function QueueCard({ item: { issue, reporters, worker }, department }: { item: Q
           reporters === 1 ? '1 person' : `${reporters} people`,
           `reported ${formatDate(issue.createdAt)}`,
           worker && `with ${worker}`,
+          issue.reopenCount > 0 && (issue.reopenCount === 1 ? 'reopened once' : `reopened ${issue.reopenCount} times`),
         ].filter(Boolean).join(' · ')}
       </p>
-      <p className={`mt-1 text-caption ${issue.overdue ? 'font-semibold text-danger' : 'text-muted'}`}>
-        {issue.overdue ? 'Overdue since' : 'Due'} {formatDate(issue.dueAt)}
-      </p>
+      {isWaiting(issue.status) && (
+        <p className={`mt-1 text-caption ${issue.overdue ? 'font-semibold text-danger' : 'text-muted'}`}>
+          {issue.overdue ? 'Overdue since' : 'Due'} {formatDate(issue.dueAt)}
+        </p>
+      )}
+      <FailedFixHint mayBeFailedFixOf={mayBeFailedFixOf} newReportsNearby={newReportsNearby} />
     </Card>
   )
 }

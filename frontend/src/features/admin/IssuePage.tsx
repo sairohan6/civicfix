@@ -1,24 +1,27 @@
 import { useCallback, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import {
-  assignIssue, getIssue, mergeIssue, rejectIssue, reviewIssue, type IssueDetails,
+  approvePhotos, assignIssue, getIssue, mergeIssue, rejectIssue, reviewIssue, type IssueDetails,
 } from '../../api/admin'
 import { toProblem } from '../../api/problem'
 import { useLoaded } from '../../api/useLoaded'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { Disputes } from '../report/Disputes'
 import { EmptyState } from '../../components/EmptyState'
 import { FieldGroup } from '../../components/FieldShell'
 import { formatDate, formatDateTime } from '../../components/formatDate'
 import { Select, TextArea } from '../../components/Input'
 import { PageHeader } from '../../components/PageHeader'
+import { isWaiting } from '../../components/isWaiting'
+import { severities } from '../../components/severity'
 import { CardListSkeleton } from '../../components/Skeleton'
 import { StatusBadge } from '../../components/StatusBadge'
 import { Timeline } from '../../components/Timeline'
 import { useToast } from '../../components/toast'
 import { PlaceMap } from '../map/PlaceMap'
 import { ReportPhoto } from '../report/ReportPhoto'
-import { severities } from './severity'
+import { FailedFixHint } from './FailedFixHint'
 
 export function IssuePage() {
   const id = Number(useParams().id)
@@ -45,8 +48,8 @@ export function IssuePage() {
 }
 
 function Issue({ details, reload }: { details: IssueDetails; reload: () => void }) {
-  const { issue, actions, reports, reporters, worker, timeline } = details
-  const photos = reports.flatMap((report) => report.photos)
+  const { issue, actions, reports, reporters, worker, timeline, afterPhotos, votes, disputes } = details
+  const photos = [...reports.flatMap((report) => report.photos), ...afterPhotos]
   const [approved, setApproved] = useState(() => new Set(photos.filter((p) => p.approved).map((p) => p.id)))
   const canReview = actions.includes('REVIEW')
 
@@ -63,11 +66,14 @@ function Issue({ details, reload }: { details: IssueDetails; reload: () => void 
       <PageHeader title={`${issue.category} #${issue.id}`} />
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
         <StatusBadge status={issue.status} closureReason={issue.closureReason} />
-        <span className={issue.overdue ? 'font-semibold text-danger' : 'text-muted'}>
-          {issue.overdue ? 'Overdue since' : 'Due'} {formatDateTime(issue.dueAt)}
-        </span>
+        {isWaiting(issue.status) && (
+          <span className={issue.overdue ? 'font-semibold text-danger' : 'text-muted'}>
+            {issue.overdue ? 'Overdue since' : 'Due'} {formatDateTime(issue.dueAt)}
+          </span>
+        )}
         {worker && <span className="text-muted">With {worker}</span>}
       </div>
+      <FailedFixHint mayBeFailedFixOf={details.mayBeFailedFixOf} newReportsNearby={details.newReportsNearby} />
       {issue.mergedIntoId && (
         <p className="mt-3">
           The reports are now in <Link to={`/admin/issues/${issue.mergedIntoId}`} className="inline-block py-2.5 font-semibold text-primary underline">issue #{issue.mergedIntoId}</Link>.
@@ -76,6 +82,26 @@ function Issue({ details, reload }: { details: IssueDetails; reload: () => void 
 
       <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-5">
+          {afterPhotos.length > 0 && (
+            <Card>
+              <h2 className="text-heading">The repair</h2>
+              <ul className="mt-3 flex flex-wrap gap-4">
+                {afterPhotos.map((photo, index) => (
+                  <li key={photo.id}>
+                    <ApprovablePhoto id={photo.id} approved={approved.has(photo.id)} onToggle={toggle}
+                      label={`photo ${index + 1} of the repair`} />
+                  </li>
+                ))}
+              </ul>
+              {votes && (
+                <p className="mt-3 text-muted">
+                  {votes.confirmed} of {votes.voters} {votes.voters === 1 ? 'person has' : 'people have'} confirmed it. It
+                  closes as not verified on {formatDateTime(votes.closesAt)}, unless more than half confirm or someone disputes it.
+                </p>
+              )}
+            </Card>
+          )}
+          <Disputes disputes={disputes} />
           {reports.length > 0 && (
             <Card>
               <h2 className="text-heading">
@@ -89,16 +115,8 @@ function Issue({ details, reload }: { details: IssueDetails; reload: () => void 
                     <ul className="mt-2 flex flex-wrap gap-4">
                       {report.photos.map((photo, index) => (
                         <li key={photo.id}>
-                          <ReportPhoto id={photo.id} label={`photo ${index + 1} of the report from ${formatDateTime(report.createdAt)}`} />
-                          {canReview ? (
-                            <label className="flex min-h-11 items-center gap-2 text-caption font-semibold">
-                              <input type="checkbox" className="size-5 accent-primary" checked={approved.has(photo.id)}
-                                onChange={() => toggle(photo.id)} />
-                              Approve
-                            </label>
-                          ) : (
-                            <p className="mt-1 text-caption text-muted">{photo.approved ? 'Approved' : 'Private'}</p>
-                          )}
+                          <ApprovablePhoto id={photo.id} approved={approved.has(photo.id)} onToggle={toggle}
+                            label={`photo ${index + 1} of the report from ${formatDateTime(report.createdAt)}`} />
                         </li>
                       ))}
                     </ul>
@@ -122,15 +140,46 @@ function Issue({ details, reload }: { details: IssueDetails; reload: () => void 
           {actions.includes('ASSIGN') && <Assign details={details} reload={reload} />}
           {actions.includes('MERGE') && <Merge details={details} reload={reload} />}
           {actions.includes('REJECT') && <Reject details={details} reload={reload} />}
+          {!canReview && photos.length > 0 && (
+            <ActionCard title="Photos" button="Save approvals" done="The approvals were saved." reload={reload}
+              submit={() => approvePhotos(issue, [...approved])}>
+              {() => <ApprovalNote approved={approved.size} total={photos.length} />}
+            </ActionCard>
+          )}
           {actions.length === 0 && (
             <Card>
-              <h2 className="text-heading">No action needed</h2>
-              <p className="mt-1 text-muted">An issue with this status cannot be changed here.</p>
+              <h2 className="text-heading">{issue.status === 'RESOLVED' ? 'Waiting for the reporters' : 'This issue is closed'}</h2>
+              <p className="mt-1 text-muted">
+                {issue.status === 'RESOLVED'
+                  ? 'Only the people who reported it can confirm or dispute the repair.'
+                  : 'Closed issues never reopen. A new report at this place starts a new issue.'}
+              </p>
             </Card>
           )}
         </div>
       </div>
     </>
+  )
+}
+
+function ApprovablePhoto({ id, label, approved, onToggle }: { id: number; label: string; approved: boolean; onToggle: (id: number) => void }) {
+  return (
+    <>
+      <ReportPhoto id={id} label={label} />
+      <label className="flex min-h-11 items-center gap-2 text-caption font-semibold">
+        <input type="checkbox" className="size-5 accent-primary" checked={approved} onChange={() => onToggle(id)} />
+        Approve <span className="sr-only">{label}</span>
+      </label>
+    </>
+  )
+}
+
+function ApprovalNote({ approved, total }: { approved: number; total: number }) {
+  return (
+    <p className="mt-3 text-caption text-muted">
+      {approved} of {total} photos approved. Approved photos appear on the public map, so leave out any with faces or
+      number plates.
+    </p>
   )
 }
 
@@ -201,10 +250,7 @@ function Review({ details: { issue }, approved, photoCount, reload }: ActionProp
           <Select label="How serious is it?" value={severity} error={error} onChange={(event) => setSeverity(Number(event.target.value))}>
             {severities.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </Select>
-          <p className="mt-3 text-caption text-muted">
-            {approved.size} of {photoCount} photos approved. Approve only photos without faces or number plates. The
-            public map does not show photos yet.
-          </p>
+          <ApprovalNote approved={approved.size} total={photoCount} />
         </>
       )}
     </ActionCard>
