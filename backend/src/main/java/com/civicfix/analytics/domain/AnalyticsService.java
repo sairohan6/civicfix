@@ -3,6 +3,8 @@ package com.civicfix.analytics.domain;
 import com.civicfix.analytics.data.AnalyticsQueries;
 import com.civicfix.analytics.data.AnalyticsQueries.CountRow;
 import com.civicfix.analytics.domain.Summary.Group;
+import com.civicfix.common.memory.Memory;
+import com.civicfix.common.memory.Remembered;
 import com.civicfix.identity.domain.Admin;
 import com.civicfix.identity.domain.UserService;
 import com.civicfix.workforce.domain.StaffService;
@@ -18,8 +20,9 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class AnalyticsService {
@@ -29,30 +32,47 @@ public class AnalyticsService {
 
     private static final int WEEKS = 12;
 
+    /** @param departmentId null for all of them */
+    private record Scope(Long departmentId) {}
+
+    private record Numbers(List<CountRow> counts, Double medianHours, List<Week> weeks) {}
+
     private final AnalyticsQueries queries;
     private final UserService users;
     private final StaffService staff;
     private final Clock clock;
+    private final Remembered<Scope, Numbers> numbers;
 
-    AnalyticsService(AnalyticsQueries queries, UserService users, StaffService staff, Clock clock) {
+    AnalyticsService(AnalyticsQueries queries, UserService users, StaffService staff, Clock clock,
+            Memory memory, PlatformTransactionManager transactions) {
         this.queries = queries;
         this.users = users;
         this.staff = staff;
         this.clock = clock;
+        // REPEATABLE_READ: all numbers describe the same moment, even if an issue closes in between.
+        TransactionTemplate oneMoment = new TransactionTemplate(transactions);
+        oneMoment.setReadOnly(true);
+        oneMoment.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.numbers = memory.of(scope -> oneMoment.execute(tx -> workOut(scope.departmentId())));
     }
 
-    /** REPEATABLE_READ: all numbers describe the same moment, even if an issue closes in between. */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    private Numbers workOut(Long departmentId) {
+        return new Numbers(queries.counts(departmentId, clock.instant()),
+                queries.medianHoursToVerifiedRepair(departmentId), weeks(departmentId));
+    }
+
+    /** With many issues, the numbers are up to a minute old: see {@link Remembered}. */
     public Summary summary(long adminId) {
         Admin admin = users.requireAdmin(adminId);
-        List<CountRow> rows = queries.counts(admin.departmentId(), clock.instant());
+        Numbers found = numbers.get(new Scope(admin.departmentId()));
+        List<CountRow> rows = found.counts();
         Map<Long, Counts> byCategory = sum(rows, CountRow::categoryId);
         Map<Long, Counts> byDepartment = sum(rows, CountRow::departmentId);
         Counts totals = rows.stream().map(CountRow::counts).reduce(Counts.NONE, Counts::plus);
         return new Summary(
                 totals,
                 totals.verifiedRate(MINIMUM_SAMPLE),
-                totals.verified() < MINIMUM_SAMPLE ? null : queries.medianHoursToVerifiedRepair(admin.departmentId()),
+                totals.verified() < MINIMUM_SAMPLE ? null : found.medianHours(),
                 MINIMUM_SAMPLE,
                 // A category of another department appears only if one of its issues belongs here.
                 queries.categories().stream()
@@ -63,7 +83,7 @@ public class AnalyticsService {
                         .filter(d -> admin.manages(d.getId()))
                         .map(d -> new Group(d.getId(), d.getName(), byDepartment.getOrDefault(d.getId(), Counts.NONE)))
                         .sorted(MOST_OPEN_FIRST).toList(),
-                weeks(admin.departmentId()));
+                found.weeks());
     }
 
     /** Includes weeks in which nothing happened, so that a chart does not hide them. */
@@ -78,7 +98,7 @@ public class AnalyticsService {
     }
 
     public PublicTotals publicTotals() {
-        Counts all = queries.counts(null, clock.instant()).stream()
+        Counts all = numbers.get(new Scope(null)).counts().stream()
                 .map(CountRow::counts).reduce(Counts.NONE, Counts::plus);
         return new PublicTotals(all.open(), all.awaiting(), all.verified(), all.unverified(),
                 all.verifiedRate(MINIMUM_SAMPLE));
