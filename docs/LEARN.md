@@ -232,3 +232,79 @@ Every repair is a new **round**, so answers about the first repair never count f
 1. *Why answer "not found" instead of "not allowed"?* "Not allowed" would confirm that the photo exists. "Not found" tells a stranger nothing.
 2. *Why is `PhotoAccess` an interface?* Reports and tasks know who their people are, but they already use the photo module. If the photo module also used them, there would be a circle. With an interface, they plug their rules in from outside.
 3. *Why does the server not let browsers store approved photos?* If an admin takes an approval back, the photo should disappear at once, and not live on in a cache.
+
+## 14. A priority score that explains itself
+
+**Problem.** An admin has 50 open issues. Which one comes first? "Oldest first" would put an old, harmless issue before a dangerous new one. And if the app only shows a number, nobody trusts it.
+
+**Our solution.** Every open issue gets 0 to 100 points from four parts. We store each part with the total, so the admin sees the reason.
+
+| Part | Most points | When it is full |
+|---|---|---|
+| Severity (set by the admin) | 35 | Level 4 |
+| Safety risk of the category | 25 | The most dangerous category |
+| Different people who reported it | 20 | 20 people |
+| Waiting time | 20 | The deadline is reached |
+
+**Example.** A pothole with severity 3, safety 0.8, 5 reporters, halfway to its deadline: 23.3 + 20.0 + 10.7 + 10.0 = 64.1. (The exact values add up to 64.08; the rounded ones look like 64.0.)
+
+**Read.** `backend/src/main/java/com/civicfix/issue/domain/PriorityScore.java` for the formula, `PriorityService.java` for when it runs, and `PriorityScoreTest.java`.
+
+**Interview questions**
+
+1. *Why a logarithm for the number of reporters?* The second reporter tells us a lot, and the tenth very little. With a logarithm each new person adds less, so a group of friends cannot push their issue to the top.
+2. *When is the score calculated?* After every change, as the last step of the same transaction, and every hour, because waiting time grows without anyone touching the issue.
+3. *Why does a new score not change the issue's version?* The version tells an admin that their screen is outdated. If the hourly job changed it, the admin's work would be refused every hour for no reason.
+
+## 15. Telling someone when an issue is stuck, exactly once
+
+**Problem.** Nobody notices an issue that is simply forgotten. So a job looks every minute for issues past their deadline. But if two copies of the server run the job at the same moment, the admin could get every alert twice.
+
+**Our solution.** Two protections:
+
+1. **Skip locked rows.** Each job locks the issues it takes, and skips those that the other job holds.
+2. **A unique key.** The table `escalation` allows one row for each issue, deadline, level and reason. We insert with `ON CONFLICT DO NOTHING`, which reports how many rows were added: 1 or 0. Only the job that gets 1 sends the alert.
+
+**Example.** Jobs A and B both find issue 7 overdue. A inserts the row and gets 1, so it tells the admin. B tries the same insert and gets 0, so it stays quiet.
+
+**Read.** `EscalationService.java`, `lockOverdue` in `CivicIssueRepository.java`, `insertIfNew` in `EscalationRepository.java`, and the test `twoJobsAtOnceNeverTellAnyoneTwice`. All are in the `issue` package.
+
+**Interview questions**
+
+1. *Is `SKIP LOCKED` not enough alone?* No. B may have searched just before A finished and take the row just after A released it. B still believes the issue is new. The unique key catches that case.
+2. *Why not first check whether the row exists, and then insert it?* Between the check and the insert, the other job can insert it too. One statement leaves no gap.
+3. *An issue is reopened and becomes overdue again. Is that a duplicate?* No. It has a new deadline, so its round number is different, and the admin is told again.
+
+## 16. Notifications without tying everything together
+
+**Problem.** When a repair is disputed, reporters and admins must hear about it. If the code that changes a status also wrote messages, it would have to know about reports, users and tasks, and each new message would change it again.
+
+**Our solution.** The issue module only **announces** what happened: "issue 5 moved to RESOLVED". This is an **event**. The notification module listens and decides who gets which message. It runs inside the same transaction, so the change and its messages are saved together or not at all.
+
+The browser asks "how many unread?" every 30 seconds. This is called **polling**. A hidden tab does not ask.
+
+**Example.** A worker finishes issue 5, and `IssueMoved` is sent. The listener finds its three reporters and saves three messages. Within 30 seconds their bells show 1.
+
+**Read.** `backend/src/main/java/com/civicfix/notification/domain/IssueNotifier.java` and `frontend/src/features/notifications/useUnread.ts`.
+
+**Interview questions**
+
+1. *Why polling and not WebSockets?* Statuses change over hours, so 30 seconds is fast enough. Polling is a normal request, and there is no open connection to manage.
+2. *What happens if saving a message fails?* The whole change is undone. That is right for rows in our own database. For email it would be wrong: a broken mail server must not stop the work, so emails would go into a queue.
+3. *How do you keep someone from reading other people's notifications?* Every query includes the user id from the login token. Another person's notification gives "not found".
+
+## 17. Was the repair photo taken at the place?
+
+**Problem.** A worker could send a photo from the office. But a phone's location is often wrong, and a worker may refuse to share it.
+
+**Our solution.** When the worker adds a photo, the browser asks for the location. The server measures the distance to the issue and keeps only that number. If it is clearly too far, the admin sees a warning. Nothing is ever refused.
+
+**Example.** 150 m away with an accuracy of 10 m: at least 140 m, so there is a warning. 150 m away with an accuracy of 60 m: it could be 90 m, so there is none.
+
+**Read.** `backend/src/main/java/com/civicfix/media/domain/RepairLocation.java` and `frontend/src/features/worker/place.ts`.
+
+**Interview questions**
+
+1. *Why only a warning?* Location can be missing, wrong or faked. Refusing honest work would be worse than showing a hint. The real check is the vote of the reporters.
+2. *Why do you subtract the accuracy?* The phone says "I am here, give or take 60 m". We warn only if the worker was too far away even in the best case.
+3. *Why store the distance and not the place?* The distance is all we need. A list of where workers have been would be private data that could leak.

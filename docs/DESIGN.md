@@ -130,13 +130,13 @@ com.civicfix
   common/        errors, security config, paging, clock
   identity/      users, tokens
   report/        submission, nearby suggestions
-  issue/         lifecycle, history, priority
+  issue/         lifecycle, history, priority, escalation job
   workforce/     departments, workers, assignments
   review/        admin queue, issue details, merge; sits above the modules it combines
   media/         validation, metadata stripping, storage
   verification/  confirming or disputing a repair, automatic closing
   publicmap/     the public map with approved photos
-  notification/  in-app messages, escalation jobs
+  notification/  in-app messages; listens to events of the modules above
   analytics/     read-only queries
 ```
 
@@ -376,7 +376,7 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | GET /public/issues?bbox&category&status | public | Map data: no identities or descriptions, only approved photos, and points rounded to about 11 m. Rejected and merged issues are hidden |
 | GET /issues/{id} | issue's admins | Details, without reporter names, and the actions its status allows |
 | GET /issues/{id}/timeline | its reporters and admins | Status history, without saying who acted |
-| GET /issues?status&departmentId | admin | Work queue |
+| GET /issues?status&departmentId | admin | Work queue, highest priority first, with the reasons for each score |
 | POST /issues/{id}/review | dept admin | Accept, set severity, approve photos |
 | POST /issues/{id}/photos | dept admin | Approve report photos and after-photos, in any status |
 | POST /issues/{id}/reject | dept admin | Reason required |
@@ -385,9 +385,10 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | POST /issues/{id}/transfer | dept admin | Body: `departmentId`. **Not built yet** |
 | GET /worker/tasks, /worker/tasks/{id} | worker | Own active assignments |
 | POST /issues/{id}/start | assigned worker | Begin work |
-| POST /issues/{id}/resolve | assigned worker | After-photo required |
+| POST /issues/{id}/resolve | assigned worker | After-photo required. Optional `latitude`, `longitude`, `accuracyM` |
 | GET, POST /issues/{id}/verification | reporter | The repair and its votes; confirm, or dispute with photo. Sends the `round` it judges |
-| GET /notifications, POST /notifications/{id}/read | signed in | Notification centre |
+| GET /notifications, GET /notifications/unread-count | signed in | Own notifications, newest first; how many are unread |
+| POST /notifications/{id}/read, POST /notifications/read-all | signed in | Mark own notifications as read |
 | GET /analytics/summary | admin | Dashboard numbers |
 | GET /admin/users, POST /admin/users/role | admin | Staff list; give or remove a role by email |
 | GET /admin/departments | admin | List departments |
@@ -419,14 +420,15 @@ stateDiagram-v2
 - **Who answers:** distinct reporters who are citizens. Staff may report problems but not judge the work (section 5), so they are left out of the count too; otherwise a majority could be out of reach. Each person answers once per round, and the answer is final.
 - **Confirm:** when more than half of them confirm the current round, close as `CITIZEN_VERIFIED`. Exactly half is not enough.
 - **Dispute:** any reporter can dispute with a photo and reopen the issue immediately. The photo and comment are for the team only. The round's votes stay on record, and `due_at` is reset.
-- **Repeat failure:** from the second reopening, also escalate to the super admin. *Built in milestone 6, with the other escalations; until then the queue shows how often an issue was reopened.*
+- **Repeat failure:** from the second reopening, also escalate to the super admin. This is recorded once per reopening, in the same transaction as the dispute.
 - **Silence:** after 7 days without a majority, close as `UNVERIFIED`, even if some confirmed. A job checks every 10 minutes, and an answer still counts until it has run. `VERIFICATION_WINDOW` changes the 7 days.
 - **Possible failed repair:** a new issue of the same category, within its radius, that arrives while a repaired one awaits confirmation stays separate. The admin sees a hint on both.
 - **Nearby and joining:** an issue is suggested, and can be joined, while it is `REPORTED`, `UNDER_REVIEW`, `ASSIGNED` or `IN_PROGRESS`, within its category's radius, and once per person. Reporters vote on the fix, so the server checks this again when someone joins.
 - **Other categories:** people file one problem under different categories. Open issues of other categories within 15 m are shown separately and never block sending. To join one, the citizen switches to its category.
 - **Merge:** allowed before `RESOLVED`, for both issues, and also across categories. The surviving issue keeps its own category and department. The admin must be allowed to manage both issues, so merging across departments needs a super admin. The absorbed issue becomes `CLOSED` with reason `MERGED`, and its active assignment ends. Photos and votes of earlier repairs stay with the absorbed issue. This is the one direct path to `CLOSED` not shown above.
 - **Recurrence:** a closed issue never reopens. A new report at the same place creates a new issue, which is what makes recurring problems visible.
-- **Overdue:** past `due_at`, escalate to the department admin; at twice the SLA, to the super admin.
+- **Overdue:** past `due_at`, escalate to the department admin; at twice the SLA, to the super admin. A job checks every minute. Only open work counts, not the time an issue waits for its reporters. Each deadline is escalated once per level, and a reopened issue has a new deadline.
+- **Department without an admin:** its new reports, disputes and overdue issues go to the super admins instead.
 
 ### Priority score (0 to 100)
 
@@ -443,6 +445,19 @@ The logarithm means the tenth reporter adds less than the second, which limits b
 
 These weights are starting guesses. To calibrate, ask the pilot's admins to rank about 30 real issues by hand, compare their order with the score's using Spearman correlation, then adjust the weights and keep some issues aside to check the result. Scores are recalculated on change and hourly, because age moves on its own.
 
+Only open issues have a score; it is 0 otherwise. Age counts from when the current deadline was set, so it starts again after a reopening. A new score does not change the issue's `version`, so it never makes an admin's open screen outdated.
+
+### Notifications
+
+| Who | Hears about |
+|---|---|
+| Reporters | Review, start of work, repair to check, reopening, rejection, merge, closing |
+| Worker | A new task, or a task that was taken away |
+| Department admins | New report, disputed repair, overdue issue |
+| Super admins | Twice the SLA; every reopening from the second on |
+
+They are saved in the same transaction as the change. Nobody is told about their own action, and messages contain no names, descriptions or places. The app asks for the unread count every 30 seconds while its tab is visible.
+
 ## 10. Technical challenges
 
 | Challenge | Approach |
@@ -452,10 +467,10 @@ These weights are starting guesses. To calibrate, ask the pilot's admins to rank
 | Two admins act on one issue | Each action sends the `version` it was based on. The server locks the row, compares, and the loser gets 409. Unique active-assignment index as a backstop. |
 | Phone GPS is inaccurate | Store accuracy, let the user move the pin, and suggest duplicates instead of merging automatically. |
 | Radius differs by problem | Per-category `duplicate_radius_m`: start near 20 m for potholes and 50 m for garbage, then tune. |
-| Fake resolution photos | Require a new photo taken on site and flag a location far from the issue (*the flag is not built yet*). This discourages cheating but cannot prove work, since location can be faked. Citizen verification is the real check. |
+| Fake resolution photos | Require a new photo taken on site and warn the admin if it was added far from the issue: more than 100 m after allowing for the phone's stated accuracy. The browser's location is used, because phones and our own photo cleaning often remove it from the file. Only the distance is stored. A missing or refused location is fine, and nothing is rejected automatically. This discourages cheating but cannot prove work, since location can be faked. Citizen verification is the real check. |
 | Unsafe uploads | Check file signature, cap size and pixel count, re-encode to JPEG (which drops metadata), use random names, and serve with `nosniff`. |
 | Faces and number plates in photos | Photos stay private until an admin approves them. |
-| Scheduled jobs run twice with two instances | Unique keys make escalation repeatable; claim rows with `FOR UPDATE SKIP LOCKED`. |
+| Scheduled jobs run twice with two instances | Claim rows with `FOR UPDATE SKIP LOCKED`. A unique key lets only one run record an escalation, and only that run notifies. |
 | Spam reports | Limit submissions per user and logins per IP and account; show rejection rate to admins. |
 
 The category lock serialises new submissions in one category. That is fine for a pilot. If it shows up in measurements, lock geographic cells instead.
@@ -469,7 +484,7 @@ Eight milestones, worked through in order. Each one ships a usable slice **with 
 3. **Issue map, nearby search, join, idempotency, locking.** Done when: the concurrent-submission test passes.
 4. **Review, reject, merge, assign.** Done when: an admin can process a queue. **Built**, except moving an issue to another department and editing departments and categories.
 5. **Worker flow, resolve, verification, reopening.** Done when: full lifecycle works end to end. **Built.**
-6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action.
+6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action. **Built.**
 7. **Dashboard, public map, load test.** Done when: Section 4 targets are measured and written down.
 8. **Deploy, backup and restore, pilot.** Done when: ten real people have used it.
 
@@ -497,4 +512,4 @@ If scope has to shrink, cut in this order: dashboard charts, transfer, priority 
 2. Is the 7-day verification window right for that place?
 3. Should workers be allowed to decline an assignment?
 
-None of these blocks milestones 1 to 5.
+None of these blocks milestones 1 to 6.
