@@ -138,12 +138,13 @@ class DemoData implements ApplicationRunner {
         // The demo citizen reported the first of each outcome, and the demo worker has the first tasks.
         String[] outcomes = {"RESOLVED", "REPORTED", "UNDER_REVIEW", "ASSIGNED", "IN_PROGRESS", "VERIFIED", "UNVERIFIED",
             "REJECTED", "REOPENED"};
+        List<Kind> ofRoads = kinds.stream().filter(kind -> kind.department() == roads).toList();
         int number = 0;
         for (String outcome : outcomes) {
-            create(outcome, kinds.getFirst(), number++, citizens, admins, workers, true);
+            create(outcome, ofRoads.get(number % ofRoads.size()), number++, citizens, admins, workers, true);
         }
         for (int i = 0; i < 81; i++) {
-            String outcome = i % 9 < 4 ? "VERIFIED" : i % 9 == 4 ? "UNVERIFIED" : outcomes[(i / 9 + i) % outcomes.length];
+            String outcome = i % 9 < 6 ? "VERIFIED" : i % 9 == 6 ? "UNVERIFIED" : outcomes[(i / 9 + i) % outcomes.length];
             create(outcome, kinds.get(i % kinds.size()), number++, citizens, admins, workers, false);
         }
     }
@@ -151,7 +152,8 @@ class DemoData implements ApplicationRunner {
     private void create(String outcome, Kind kind, int number, List<Long> citizens, Map<Long, Person> admins,
             Map<Long, List<Person>> workers, boolean forDemoUsers) {
         boolean closed = outcome.endsWith("VERIFIED");
-        double daysAgo = closed ? 8 + random.nextDouble() * 70 : 0.2 + random.nextDouble() * 4;
+        double daysAgo = closed ? 8 + random.nextDouble() * 70
+                : Math.max(6, kind.slaHours() * (0.1 + random.nextDouble() * 1.3)) / 24;
         Instant created = clock.instant().minus(minutes(daysAgo * 24 * 60));
         double[] place = PLACES[number % PLACES.length];
         double lat = place[0] + (random.nextDouble() - 0.5) * 0.02;
@@ -240,7 +242,7 @@ class DemoData implements ApplicationRunner {
             step(issue, "RESOLVED", "CLOSED", null, "Not enough people confirmed the repair in time.", finished);
         } else if (reopened) {
             Instant disputed = resolved.plus(minutes(40));
-            vote(issue, reporters.getFirst(), false, "The hole is still there. Nothing was filled.", disputed);
+            vote(issue, reporters.getFirst(), false, "I went to look. The problem is still there.", disputed);
             photo(issue, null, reporters.getFirst(), "DISPUTE", 1, false, kind.scene(), false, number * 10L + 5, disputed);
             step(issue, "RESOLVED", "UNDER_REVIEW", reporters.getFirst(),
                     "A reporter says it is not fixed. The issue is open again.", disputed);
