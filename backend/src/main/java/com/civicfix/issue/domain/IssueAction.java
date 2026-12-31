@@ -22,6 +22,8 @@ public enum IssueAction {
     REJECT(Actor.ADMIN, REJECTED, UNDER_REVIEW),
     /** After UNDER_REVIEW it hands the task to someone else, also when work has begun. */
     ASSIGN(Actor.ADMIN, ASSIGNED, UNDER_REVIEW, ASSIGNED, IN_PROGRESS),
+    /** Another department takes over before the work is finished, and looks at the issue afresh. */
+    TRANSFER(Actor.ADMIN, UNDER_REVIEW, IssueStatus.OPEN.toArray(IssueStatus[]::new)),
     /** Both issues must be in one of these. The absorbed one closes and the other keeps its status. */
     MERGE(Actor.ADMIN, CLOSED, IssueStatus.OPEN.toArray(IssueStatus[]::new)),
     START(Actor.WORKER, IN_PROGRESS, ASSIGNED),

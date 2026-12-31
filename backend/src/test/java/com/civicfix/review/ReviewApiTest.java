@@ -66,7 +66,7 @@ class ReviewApiTest {
         assertThat(queue(admin, "?status=REPORTED")).containsExactly(issue);
 
         var details = details(admin, issue);
-        assertThat(details.<List<String>>read("$.actions")).containsExactlyInAnyOrder("REVIEW", "MERGE");
+        assertThat(details.<List<String>>read("$.actions")).containsExactlyInAnyOrder("REVIEW", "TRANSFER", "MERGE");
         assertThat(details.body()).doesNotContain("Private Name", client.email(asha));
         int photo = details.read("$.reports[0].photos[0].id");
 
@@ -174,12 +174,12 @@ class ReviewApiTest {
     }
 
     @Test
-    void onlyAnAvailableWorkerOfTheDepartmentCanBeAssigned() {
+    void onlyAnEnabledWorkerOfTheDepartmentCanBeAssigned() {
         long issue = client.report(asha, pothole, LAT, LNG).issueId();
         review(admin, issue, 2, "");
         long elsewhere = client.staff("WORKER", client.departmentOf(leak));
         long away = client.staff("WORKER", roads);
-        jdbc.sql("update app_user set available = false where id = ?").param(away).update();
+        jdbc.sql("update app_user set enabled = false where id = ?").param(away).update();
 
         for (long person : new long[] {elsewhere, away, asha, admin, Long.MAX_VALUE}) {
             assertThat(assign(admin, issue, person).status()).isEqualTo(400);
@@ -202,6 +202,7 @@ class ReviewApiTest {
             case REJECT -> reject(admin, issue, "Not a public road");
             case ASSIGN -> assign(admin, issue, worker);
             case MERGE -> merge(admin, issue, target);
+            case TRANSFER -> transfer(admin, issue, client.departmentOf(leak));
             default -> throw new IllegalArgumentException("Not an admin action");
         };
 
@@ -215,7 +216,7 @@ class ReviewApiTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"review", "reject", "merge", "assign", "details", "queue"})
+    @ValueSource(strings = {"review", "reject", "merge", "transfer", "assign", "details", "queue"})
     void wrongRoleAndWrongDepartmentAreRefused(String action) {
         long issue = client.report(asha, pothole, LAT, LNG).issueId();
         long target = client.report(asha, pothole, LAT + 1, LNG).issueId();
@@ -228,6 +229,7 @@ class ReviewApiTest {
                 case "review" -> review(person, issue, 2, "");
                 case "reject" -> reject(person, issue, "Not a public road");
                 case "merge" -> merge(person, issue, target);
+                case "transfer" -> transfer(person, issue, client.departmentOf(leak));
                 case "assign" -> assign(person, issue, worker);
                 case "details" -> details(person, issue);
                 default -> client.get(person, "/api/v1/issues?departmentId=" + roads);
@@ -362,6 +364,10 @@ class ReviewApiTest {
 
     private Result merge(long user, long issue, long target) {
         return act(user, issue, "merge", version(issue), "\"targetIssueId\":" + target);
+    }
+
+    private Result transfer(long user, long issue, long department) {
+        return act(user, issue, "transfer", version(issue), "\"reason\":\"Not our work\",\"departmentId\":" + department);
     }
 
     private Result assign(long user, long issue, long workerId) {

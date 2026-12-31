@@ -4,6 +4,7 @@ import com.civicfix.common.paging.PageResponse;
 import com.civicfix.common.security.CurrentUser;
 import com.civicfix.common.validation.TextLength;
 import com.civicfix.issue.domain.IssueStatus;
+import com.civicfix.issue.domain.QueueFilter;
 import com.civicfix.issue.domain.TimelineEntry;
 import com.civicfix.review.domain.IssueDetails;
 import com.civicfix.review.domain.QueueItem;
@@ -52,6 +53,13 @@ class IssueController {
 
     record MergeRequest(@NotNull Long version, @NotNull(message = "Choose an issue.") Long targetIssueId) {}
 
+    record TransferRequest(
+            @NotNull Long version,
+            @NotNull(message = "Choose a department.") Long departmentId,
+            @NotNull(message = "Give a reason.")
+            @TextLength(min = 5, max = 500, message = "Use 5 to 500 characters.")
+            String reason) {}
+
     record AssignRequest(@NotNull Long version, @NotNull(message = "Choose a worker.") Long workerId) {}
 
     private final ReviewService reviews;
@@ -66,11 +74,17 @@ class IssueController {
     PageResponse<QueueItem> queue(
             @RequestParam(required = false) Set<IssueStatus> status,
             @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) Integer severity,
+            @RequestParam(defaultValue = "false") boolean overdue,
+            @RequestParam(required = false) String q,
             @PageableDefault(size = 20, sort = "priorityScore", direction = Sort.Direction.DESC) Pageable pageable,
             @AuthenticationPrincipal Jwt jwt) {
         Set<IssueStatus> statuses = status == null || status.isEmpty() ? EnumSet.allOf(IssueStatus.class) : status;
-        return PageResponse.from(
-                reviews.queue(CurrentUser.id(jwt), statuses, departmentId, pageable), Function.identity());
+        long admin = CurrentUser.id(jwt);
+        QueueFilter filter = new QueueFilter(statuses, departmentId, categoryId, severity, overdue,
+                q == null || q.isBlank() ? null : reviews.search(admin, q));
+        return PageResponse.from(reviews.queue(admin, filter, pageable), Function.identity());
     }
 
     @GetMapping("/{id}")
@@ -105,6 +119,12 @@ class IssueController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void merge(@PathVariable long id, @Valid @RequestBody MergeRequest r, @AuthenticationPrincipal Jwt jwt) {
         reviews.merge(CurrentUser.id(jwt), id, r.version(), r.targetIssueId());
+    }
+
+    @PostMapping("/{id}/transfer")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void transfer(@PathVariable long id, @Valid @RequestBody TransferRequest r, @AuthenticationPrincipal Jwt jwt) {
+        reviews.transfer(CurrentUser.id(jwt), id, r.version(), r.departmentId(), r.reason().strip());
     }
 
     @PostMapping("/{id}/assign")

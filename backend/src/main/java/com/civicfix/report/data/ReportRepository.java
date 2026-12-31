@@ -43,5 +43,14 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
     @Query("update Report r set r.issueId = :targetId where r.issueId = :issueId")
     void moveToIssue(long issueId, long targetId);
 
+    List<Report> findByIssueIdAndReporterIdOrderById(Long issueId, Long reporterId);
+
+    /** Uses ix_report_words. Every word must appear; the last one may be unfinished. */
+    @Query(nativeQuery = true, value = """
+            select distinct issue_id from report
+            where to_tsvector('simple', description) @@ to_tsquery('simple', :words) limit :limit
+            """)
+    List<Long> findIssueIdsWithWords(String words, int limit);
+
     Page<Report> findByReporterId(Long reporterId, Pageable pageable);
 }

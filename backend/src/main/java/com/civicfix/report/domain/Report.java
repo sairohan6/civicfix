@@ -67,6 +67,10 @@ public class Report {
         return description;
     }
 
+    public Point getLocation() {
+        return location;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
