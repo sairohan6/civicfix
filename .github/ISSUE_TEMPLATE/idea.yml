@@ -1,0 +1,21 @@
+name: An idea
+description: Suggest a change
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which problem would it solve, and for whom?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you suggest?
+  - type: checkboxes
+    id: design
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked at "MVP and later" in docs/DESIGN.md
+          required: true

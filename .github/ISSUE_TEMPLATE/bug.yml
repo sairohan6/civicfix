@@ -1,0 +1,36 @@
+name: Something does not work
+description: Report a bug in CivicFix
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Is it about security? Then please use "Report a vulnerability" under Security, not this form.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      placeholder: |
+        1. Signed in as a worker
+        2. Opened a task
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version, computer and browser
+      placeholder: v1.0.0, Windows 11, Chrome
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Messages from the program
+      description: From "docker compose logs backend". Remove personal data first.
+      render: text
