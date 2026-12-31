@@ -1,10 +1,12 @@
 package com.civicfix.review.domain;
 
 import com.civicfix.issue.domain.StaffIssue;
+import com.civicfix.issue.domain.EscalationEntry;
 import com.civicfix.issue.domain.IssueAction;
 import com.civicfix.issue.domain.IssueStatus;
 import com.civicfix.issue.domain.TimelineEntry;
 import com.civicfix.media.domain.IssuePhoto;
+import com.civicfix.media.domain.RepairLocation;
 import com.civicfix.verification.domain.Dispute;
 import com.civicfix.verification.domain.VoteCount;
 import java.time.Instant;
@@ -25,7 +27,9 @@ public record IssueDetails(
         VoteCount votes,
         List<Dispute> disputes,
         List<Long> mayBeFailedFixOf,
-        List<Long> newReportsNearby) {
+        List<Long> newReportsNearby,
+        List<EscalationEntry> escalations,
+        RepairLocation repairLocation) {
 
     public record ReportView(long id, String description, Instant createdAt, List<IssuePhoto> photos) {}
 
