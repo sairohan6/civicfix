@@ -14,6 +14,7 @@ export default defineConfig(({ mode }) => ({
   server: { port: 5173, strictPort: true, proxy },
   preview: { port: 5174, strictPort: true, proxy },
   test: {
+    include: ['src/**/*.test.{ts,tsx}'], // e2e/ belongs to Playwright
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
     restoreMocks: true,
