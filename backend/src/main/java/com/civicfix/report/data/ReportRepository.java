@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface ReportRepository extends JpaRepository<Report, Long> {
@@ -32,6 +33,12 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
         Long getIssueId();
         Long getReporters();
     }
+
+    List<Report> findByIssueIdOrderByCreatedAtAscIdAsc(Long issueId);
+
+    @Modifying
+    @Query("update Report r set r.issueId = :targetId where r.issueId = :issueId")
+    void moveToIssue(long issueId, long targetId);
 
     Page<Report> findByReporterId(Long reporterId, Pageable pageable);
 }
