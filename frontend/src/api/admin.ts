@@ -3,7 +3,7 @@ import type { ClosureReason, IssueStatus } from './reports'
 
 export type IssueAction = 'REVIEW' | 'REJECT' | 'ASSIGN' | 'MERGE'
 
-export interface AdminIssue {
+export interface StaffIssue {
   id: number
   /** Sent back with every action, so that acting on an outdated screen is refused. */
   version: number
@@ -18,12 +18,32 @@ export interface AdminIssue {
   dueAt: string
   overdue: boolean
   mergedIntoId: number | null
+  resolutionRound: number
+  reopenCount: number
+}
+
+export interface VoteCount {
+  confirmed: number
+  /** Different people who may answer. */
+  voters: number
+  closesAt: string
+}
+
+export interface Dispute {
+  round: number
+  comment: string | null
+  createdAt: string
+  photoIds: number[]
 }
 
 export interface QueueItem {
-  issue: AdminIssue
+  issue: StaffIssue
   reporters: number
   worker: string | null
+  /** Repaired issues at the same place that this one appeared next to. */
+  mayBeFailedFixOf: number[]
+  /** For a repaired issue: what came in at its place since. */
+  newReportsNearby: number[]
 }
 
 export interface QueuePage {
@@ -50,7 +70,7 @@ export interface TimelineEntry {
 }
 
 export interface IssueDetails {
-  issue: AdminIssue
+  issue: StaffIssue
   /** What the server allows in the current status. */
   actions: IssueAction[]
   worker: string | null
@@ -59,6 +79,13 @@ export interface IssueDetails {
   timeline: TimelineEntry[]
   mergeTargets: MergeTarget[]
   workers: { id: number; fullName: string; activeTasks: number }[]
+  /** Of the current repair. */
+  afterPhotos: { id: number; approved: boolean }[]
+  /** Null unless the issue awaits confirmation. */
+  votes: VoteCount | null
+  disputes: Dispute[]
+  mayBeFailedFixOf: number[]
+  newReportsNearby: number[]
 }
 
 export interface Department {
@@ -89,10 +116,14 @@ export async function getTimeline(id: number, signal?: AbortSignal): Promise<Tim
   return (await api.get<TimelineEntry[]>(`/issues/${id}/timeline`, { signal })).data
 }
 
-type Seen = Pick<AdminIssue, 'id' | 'version'>
+type Seen = Pick<StaffIssue, 'id' | 'version'>
 
 export async function reviewIssue({ id, version }: Seen, severity: number, approvedPhotoIds: number[]) {
   await api.post(`/issues/${id}/review`, { version, severity, approvedPhotoIds })
+}
+
+export async function approvePhotos({ id, version }: Seen, approvedPhotoIds: number[]) {
+  await api.post(`/issues/${id}/photos`, { version, approvedPhotoIds })
 }
 
 export async function rejectIssue({ id, version }: Seen, reason: string) {
