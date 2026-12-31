@@ -18,7 +18,7 @@ import org.hibernate.type.SqlTypes;
 import org.locationtech.jts.geom.Point;
 
 /**
- * One physical problem. Priority and resolution columns exist in the table with defaults and are
+ * One physical problem. Priority columns exist in the table with defaults and are
  * mapped when their milestones need them. There is no public way to change the status: see
  * {@link IssueLifecycleService}.
  */
@@ -56,6 +56,16 @@ public class CivicIssue {
     private Long mergedIntoId;
 
     private Instant closedAt;
+
+    /** Counts the attempts at fixing it. Votes and after-photos belong to one attempt. */
+    @Column(nullable = false)
+    private int resolutionRound;
+
+    @Column(nullable = false)
+    private int reopenCount;
+
+    /** Set only while the issue waits for confirmation, or was closed after it. */
+    private Instant resolvedAt;
 
     @Column(nullable = false)
     private Instant dueAt;
@@ -121,6 +131,35 @@ public class CivicIssue {
         return createdAt;
     }
 
+    int getResolutionRound() {
+        return resolutionRound;
+    }
+
+    int getReopenCount() {
+        return reopenCount;
+    }
+
+    IssueLifecycleService.Awaiting toAwaiting() {
+        return new IssueLifecycleService.Awaiting(resolutionRound, resolvedAt);
+    }
+
+    void startRound(Instant now) {
+        resolutionRound++;
+        resolvedAt = now;
+    }
+
+    /** The team gets the category's full time again. */
+    void reopen(Instant now) {
+        reopenCount++;
+        resolvedAt = null;
+        dueAt = now.plus(category.sla());
+    }
+
+    void close(ClosureReason reason, Instant now) {
+        closureReason = reason;
+        closedAt = now;
+    }
+
     long getVersion() {
         return version;
     }
@@ -132,8 +171,7 @@ public class CivicIssue {
 
     /** The lifecycle service sets the status that goes with it. */
     void mergeInto(CivicIssue target, Instant now) {
-        this.closureReason = ClosureReason.MERGED;
+        close(ClosureReason.MERGED, now);
         this.mergedIntoId = target.id;
-        this.closedAt = now;
     }
 }

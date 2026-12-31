@@ -9,4 +9,5 @@ public record MapIssue(
         ClosureReason closureReason,
         double latitude,
         double longitude,
-        Instant createdAt) {}
+        Instant createdAt,
+        int resolutionRound) {}

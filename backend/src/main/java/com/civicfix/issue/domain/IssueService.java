@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.locationtech.jts.geom.Point;
@@ -86,7 +87,7 @@ public class IssueService {
         return issues.findInBox(box.west(), box.south(), box.east(), box.north(),
                         statuses.stream().map(Enum::name).toList(), categoryId, limit).stream()
                 .map(r -> new MapIssue(r.getId(), r.getCategory(), r.getStatus(), r.getClosureReason(),
-                        r.getLatitude(), r.getLongitude(), r.getCreatedAt()))
+                        r.getLatitude(), r.getLongitude(), r.getCreatedAt(), r.getResolutionRound()))
                 .toList();
     }
 
@@ -99,22 +100,22 @@ public class IssueService {
     }
 
     /** Most urgent deadline first by default. A department admin only ever gets their own department. */
-    public Page<AdminIssue> queue(Admin admin, Set<IssueStatus> statuses, Long departmentId, Pageable pageable) {
+    public Page<StaffIssue> queue(Admin admin, Set<IssueStatus> statuses, Long departmentId, Pageable pageable) {
         if (departmentId != null && !admin.manages(departmentId)) {
             throw new AccessDeniedException("Another department's queue");
         }
         Long department = departmentId != null ? departmentId : admin.departmentId();
         return issues.findQueue(statuses, department, Sorting.allowOnly(pageable, Set.of("dueAt", "createdAt")))
-                .map(this::toAdminIssue);
+                .map(this::toStaffIssue);
     }
 
     @Transactional(readOnly = true)
-    public AdminIssue forAdmin(Admin admin, long issueId) {
+    public StaffIssue forAdmin(Admin admin, long issueId) {
         CivicIssue issue = issues.findById(issueId).orElseThrow(() -> new NotFoundException("Issue not found."));
         if (!admin.manages(issue.getDepartmentId())) {
             throw new AccessDeniedException("The issue belongs to another department");
         }
-        return toAdminIssue(issue);
+        return toStaffIssue(issue);
     }
 
     public boolean canManage(long userId, long issueId) {
@@ -132,10 +133,41 @@ public class IssueService {
         return history.findByIssueIdOrderByCreatedAtAscIdAsc(issueId).stream().map(StatusHistory::toEntry).toList();
     }
 
-    private AdminIssue toAdminIssue(CivicIssue i) {
+    /** For a worker's tasks. The caller has checked whose they are. */
+    @Transactional(readOnly = true)
+    public List<StaffIssue> forStaff(Collection<Long> ids) {
+        return issues.findWithCategory(ids).stream().map(this::toStaffIssue).toList();
+    }
+
+    public Optional<IssueLifecycleService.Awaiting> awaiting(long issueId) {
+        return issues.findById(issueId).filter(i -> i.getStatus() == IssueStatus.RESOLVED).map(CivicIssue::toAwaiting);
+    }
+
+    /** Rejected issues may be spam or abuse, and a merged one is represented by its target. */
+    public boolean isPublic(long issueId) {
+        return issues.findById(issueId)
+                .filter(i -> i.getStatus() != IssueStatus.REJECTED && i.getClosureReason() != ClosureReason.MERGED)
+                .isPresent();
+    }
+
+    /**
+     * New issues of the same category that appeared next to an issue after it was marked as fixed, where
+     * either of the two is in {@code ids}. People report again instead of disputing, so this is a sign
+     * that the repair may have failed. An admin decides what it means.
+     */
+    public List<FailedFixHint> failedFixHints(Collection<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return issues.findFailedFixHints(ids).stream()
+                .map(r -> new FailedFixHint(r.getNewIssueId(), r.getResolvedIssueId())).toList();
+    }
+
+    private StaffIssue toStaffIssue(CivicIssue i) {
         boolean overdue = IssueStatus.OPEN.contains(i.getStatus()) && i.getDueAt().isBefore(clock.instant());
-        return new AdminIssue(i.getId(), i.getVersion(), i.getCategory().getName(), i.getDepartmentId(),
+        return new StaffIssue(i.getId(), i.getVersion(), i.getCategory().getName(), i.getDepartmentId(),
                 i.getStatus(), i.getClosureReason(), i.getSeverity(), i.getLocation().getY(), i.getLocation().getX(),
-                i.getCreatedAt(), i.getDueAt(), overdue, i.getMergedIntoId());
+                i.getCreatedAt(), i.getDueAt(), overdue, i.getMergedIntoId(),
+                i.getResolutionRound(), i.getReopenCount());
     }
 }

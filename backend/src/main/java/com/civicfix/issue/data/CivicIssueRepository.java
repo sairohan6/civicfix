@@ -45,7 +45,7 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
     @Query(nativeQuery = true, value = """
             select i.id, c.name as category, i.status, i.closure_reason,
                    ST_Y(cast(i.location as geometry)) as latitude, ST_X(cast(i.location as geometry)) as longitude,
-                   i.created_at
+                   i.created_at, i.resolution_round
             from civic_issue i join category c on c.id = i.category_id
             where cast(i.location as geometry) && ST_MakeEnvelope(:west, :south, :east, :north, 4326)
               and i.status in (:statuses)
@@ -74,6 +74,7 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
         Double getLatitude();
         Double getLongitude();
         Instant getCreatedAt();
+        Integer getResolutionRound();
     }
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -100,6 +101,31 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
             limit 20
             """)
     List<NearbyRow> findOpenAround(long issueId, Long departmentId, double metres);
+
+    /** Skips rows that someone is voting on or another server is already closing. */
+    @Query(nativeQuery = true, value = """
+            select id from civic_issue where status = 'RESOLVED' and resolved_at <= :cutoff
+            order by resolved_at limit :limit for update skip locked
+            """)
+    List<Long> lockResolvedBefore(Instant cutoff, int limit);
+
+    @Query(nativeQuery = true, value = """
+            select n.id as new_issue_id, r.id as resolved_issue_id
+            from civic_issue r
+            join category c on c.id = r.category_id
+            join civic_issue n on n.category_id = r.category_id and n.created_at > r.resolved_at
+              and ST_DWithin(n.location, r.location, c.duplicate_radius_m)
+            where r.status = 'RESOLVED'
+              and n.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')
+              and (n.id in (:ids) or r.id in (:ids))
+            order by n.id, r.id
+            """)
+    List<FailedFixRow> findFailedFixHints(Collection<Long> ids);
+
+    interface FailedFixRow {
+        Long getNewIssueId();
+        Long getResolvedIssueId();
+    }
 
     @Query("select i from CivicIssue i join fetch i.category where i.id in :ids")
     List<CivicIssue> findWithCategory(Collection<Long> ids);
