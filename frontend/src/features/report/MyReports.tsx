@@ -1,17 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
-import { getTimeline } from '../../api/admin'
+import { ChevronRight, Users } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { toProblem } from '../../api/problem'
 import { getMyReports, type MyReport } from '../../api/reports'
-import { useLoaded } from '../../api/useLoaded'
+import { usePhoto } from '../../api/usePhoto'
 import { Button } from '../../components/Button'
-import { Card } from '../../components/Card'
-import { EmptyState } from '../../components/EmptyState'
-import { CardListSkeleton } from '../../components/Skeleton'
+import { CategoryMark } from '../../components/CategoryMark'
+import { EmptyState, LoadFailure } from '../../components/EmptyState'
 import { formatDate } from '../../components/formatDate'
+import { CardListSkeleton } from '../../components/Skeleton'
 import { StatusBadge } from '../../components/StatusBadge'
-import { Timeline } from '../../components/Timeline'
-import { FixQuestion } from './FixQuestion'
-import { ReportPhoto } from './ReportPhoto'
 
 export function MyReports() {
   const [reports, setReports] = useState<MyReport[]>([])
@@ -44,31 +42,35 @@ export function MyReports() {
     setRequest({ page })
   }
 
-  /** An answer can change several reports at once, so the whole list is loaded again. */
-  function startOver() {
-    setReports([])
-    setTotalPages(null)
-    load(0)
-  }
-
   if (totalPages === null) {
-    return failure ? (
-      <EmptyState title="Your reports did not load"
-        action={<Button variant="secondary" onClick={() => load(0)}>Try again</Button>}>
-        <p role="alert">{failure}</p>
-      </EmptyState>
-    ) : (
-      <CardListSkeleton label="Loading your reports" />
+    return (
+      <div className="mt-6">
+        {failure
+          ? <LoadFailure title="Your reports did not load" message={failure} onRetry={() => load(0)} />
+          : <CardListSkeleton label="Loading your reports" />}
+      </div>
     )
   }
 
-  if (reports.length === 0) return <NoReports />
+  if (reports.length === 0) return <div className="mt-6"><NoReports /></div>
 
+  const toCheck = reports.filter((report) => report.status === 'RESOLVED')
+  const others = reports.filter((report) => report.status !== 'RESOLVED')
   return (
     <>
-      <ul className="space-y-3">
-        {reports.map((report) => <li key={report.id}><ReportCard report={report} onAnswered={startOver} /></li>)}
-      </ul>
+      {toCheck.length > 0 && (
+        <section aria-labelledby="to-check" className="mt-6 rounded-xl border-2 border-resolved bg-resolved-tint p-3 sm:p-5">
+          <h2 id="to-check" className="flex items-center gap-2 text-heading"><Users className="size-6 shrink-0 text-resolved" aria-hidden="true" />Is it fixed? You decide</h2>
+          <p className="mt-1">The team says {toCheck.length === 1 ? 'this is' : 'these are'} repaired. Look at the photos and answer.</p>
+          <List reports={toCheck} />
+        </section>
+      )}
+      {others.length > 0 && (
+        <section aria-labelledby="my-reports" className="mt-8">
+          <h2 id="my-reports" className="text-heading">My reports</h2>
+          <List reports={others} />
+        </section>
+      )}
       {failure && <p role="alert" className="mt-4 text-danger">{failure}</p>}
       {request.page + 1 < totalPages || failure ? (
         <Button variant="secondary" className="mt-4 w-full" disabled={loading}
@@ -80,76 +82,50 @@ export function MyReports() {
   )
 }
 
-function ReportCard({ report, onAnswered }: { report: MyReport; onAnswered: () => void }) {
+function List({ reports }: { reports: MyReport[] }) {
   return (
-    <Card>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h3 className="font-semibold">{report.category}</h3>
-        <StatusBadge status={report.status} closureReason={report.closureReason} />
-      </div>
-      <p className="mt-2 break-words whitespace-pre-line text-muted">{report.description}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {report.photoIds.map((id, index) => (
-          <ReportPhoto key={id} id={id} label={`photo ${index + 1} of ${report.category.toLowerCase()}`} />
-        ))}
-      </div>
-      <p className="mt-3 text-caption text-muted">
-        Reported on <time dateTime={report.createdAt}>{formatDate(report.createdAt)}</time>
-      </p>
-      {report.status === 'RESOLVED' && <FixQuestion issueId={report.issueId} onAnswered={onAnswered} />}
-      <History report={report} />
-    </Card>
+    <ul className="mt-3 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+      {reports.map((report) => <li key={report.id}><Row report={report} /></li>)}
+    </ul>
   )
 }
 
-/** Loaded only when opened, so a long list of reports stays quick. */
-function History({ report }: { report: MyReport }) {
-  const [open, setOpen] = useState(false)
+function Row({ report }: { report: MyReport }) {
   return (
-    <div className="mt-1">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="min-h-11 font-semibold text-primary underline">
-        {open ? 'Hide what has happened' : 'What has happened'}
-        <span className="sr-only"> to {report.category} from {formatDate(report.createdAt)}</span>
-      </button>
-      {open && <LoadedTimeline report={report} />}
-    </div>
+    <Link to={`/issues/${report.issueId}`} className="flex items-center gap-3 p-3 -outline-offset-3 sm:gap-4 sm:p-4 hover:bg-canvas">
+      {report.photoIds.length > 0 ? <Thumbnail id={report.photoIds[0]} /> : <CategoryMark name={report.category} className="size-16" />}
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="font-semibold">{report.category}</span>
+          <StatusBadge status={report.status} closureReason={report.closureReason} />
+        </span>
+        <span className="mt-1 line-clamp-1 break-all text-muted">{report.description}</span>
+        <span className="block text-caption text-muted">{formatDate(report.createdAt)}</span>
+      </span>
+      <ChevronRight className="size-5 shrink-0 text-muted max-sm:hidden" aria-hidden="true" />
+    </Link>
   )
 }
 
-function LoadedTimeline({ report: { issueId, closureReason } }: { report: MyReport }) {
-  const load = useCallback((signal: AbortSignal) => getTimeline(issueId, signal), [issueId])
-  const { data, failure, reload } = useLoaded(load)
-  if (failure) {
-    return (
-      <>
-        <p role="alert" className="text-danger">{failure}</p>
-        <Button variant="secondary" className="mt-2" onClick={reload}>Try again</Button>
-      </>
-    )
-  }
-  if (!data) return <p role="status" className="text-muted">Loading…</p>
-  return <div className="mt-2"><Timeline entries={data} closureReason={closureReason} /></div>
+function Thumbnail({ id }: { id: number }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const { url } = usePhoto({ id }, box)
+  return (
+    <span ref={box} className="size-16 shrink-0 overflow-hidden rounded-lg border border-line bg-canvas">
+      {url && <img src={url} alt="" loading="lazy" className="size-full object-cover" />}
+    </span>
+  )
 }
 
 function NoReports() {
   return (
     <EmptyState title="You have not reported anything yet">
       <p>Your reports will be listed here with their current status. This is what happens to each one:</p>
-      <ol className="mt-4 grid gap-4 text-ink sm:grid-cols-3">
-        <Step title="You report it">Add a photo and mark the place on a map.</Step>
-        <Step title="The team works on it">You can see when it is reviewed, assigned and in progress.</Step>
-        <Step title="You check the fix">Confirm that it is done, or dispute it with a photo.</Step>
+      <ol className="mt-4 list-decimal space-y-1 pl-5 text-ink">
+        <li>You add a photo and mark the place on a map.</li>
+        <li>The team reviews it, and a worker repairs it.</li>
+        <li>You compare before and after, and confirm or dispute the repair.</li>
       </ol>
     </EmptyState>
-  )
-}
-
-function Step({ title, children }: { title: string; children: string }) {
-  return (
-    <li className="border-t-2 border-primary pt-3">
-      <p className="font-semibold">{title}</p>
-      <p className="mt-0.5 text-caption text-muted">{children}</p>
-    </li>
   )
 }
