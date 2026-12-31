@@ -59,7 +59,7 @@ const details = (change: object = {}, issueChange: object = {}) => ({
   ...change,
 })
 const body = (config: InternalAxiosRequestConfig) => JSON.parse(config.data as string) as unknown
-const loaded = () => screen.findByRole('heading', { name: 'Pothole #5' }, { timeout: 5000 })
+const loaded = () => screen.findByRole('heading', { name: 'Pothole #5' })
 
 test.each(['CITIZEN', 'WORKER'] as const)('a %s has no admin pages', async (role) => {
   open('/admin', role, {})
@@ -248,7 +248,7 @@ test('a super admin adds a department and changes a category', async () => {
       return { status: 400, data: { detail: 'x', errors: { slaHours: 'Use 1 to 8760 hours.' } } }
     },
   })
-  await user.click(await screen.findByRole('button', { name: 'Add a department' }, { timeout: 5000 }))
+  await user.click(await screen.findByRole('button', { name: 'Add a department' }))
   await user.type(screen.getByLabelText('Name of the department'), 'Parks')
   await user.click(screen.getByRole('button', { name: 'Save' }))
   await screen.findByText('Saved.')
@@ -301,7 +301,7 @@ test('a citizen opens the history of a report and reads why it was rejected', as
     ]),
   })
   // A rejected issue is not public any more, but its reporter still finds it.
-  expect(await screen.findByText('This is a private road.', {}, { timeout: 5000 })).toBeInTheDocument()
+  expect(await screen.findByText('This is a private road.')).toBeInTheDocument()
   expect(screen.getByText('Deep hole')).toBeInTheDocument()
 })
 
@@ -350,7 +350,7 @@ test.each([
     '/worker/tasks/5': ok({ issue: { ...issue, status: 'IN_PROGRESS' }, reports: [], disputes: [] }),
     '/issues/5/resolve': (config) => (resolved.push(config.data as FormData), { status: 204 }),
   })
-  await user.upload(await screen.findByTestId('photo-input', {}, { timeout: 5000 }), photo)
+  await user.upload(await screen.findByTestId('photo-input'), photo)
   await user.click(await screen.findByRole('button', { name: 'Mark as repaired' }))
   expect(await screen.findByRole('heading', { name: 'No tasks right now' })).toBeInTheDocument()
   expect(resolved[0].get('latitude')).toBe(latitude)
@@ -373,7 +373,7 @@ test('a worker starts a task, needs an after-photo, and hands the repair over', 
     '/issues/5/resolve': (config) => (resolved.push(config.data as FormData), (status = 'RESOLVED'), { status: 204 }),
   })
   await user.click(await screen.findByRole('link', { name: 'Pothole #5' }))
-  await user.click(await screen.findByRole('button', { name: 'Start work' }, { timeout: 5000 }))
+  await user.click(await screen.findByRole('button', { name: 'Start work' }))
   expect(screen.getByText('It broke again')).toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: 'Mark as repaired' }))
   expect(screen.getByText('Add at least one photo of the finished work.')).toBeInTheDocument()

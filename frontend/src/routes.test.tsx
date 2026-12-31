@@ -185,7 +185,7 @@ test('the map is public and lists what its pins show', async () => {
     },
   })
   open('/map')
-  expect(await screen.findByText('Closed, not verified', undefined, { timeout: 5000 })).toBeInTheDocument()
+  expect(await screen.findByText('Closed, not verified')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
   const list = screen.getByRole('region', { name: 'Problems in this area' })
   expect(within(list).getByRole('button', { name: /Water leak/ })).toBeInTheDocument()
@@ -200,14 +200,14 @@ test('the map is public and lists what its pins show', async () => {
 test('an empty part of the map says so', async () => {
   fakeServer({ '/refresh': signedIn, '/public/issues': () => ({ status: 200, data: { total: 0, items: [], groups: [] } }) })
   open('/map')
-  expect(await screen.findByRole('heading', { name: 'Nothing to show here' }, { timeout: 5000 })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Nothing to show here' })).toBeInTheDocument()
   expect(screen.getAllByRole('link', { name: 'Home' }).length).toBeGreaterThan(0)
 })
 
 test('a crowded map shows counts instead of a part of the pins', async () => {
   fakeServer({ '/refresh': noCookie, '/public/issues': () => ({ status: 200, data: { total: 12345, items: [mapIssue], groups: [{ count: 12345, latitude: 17.4, longitude: 78.5 }] } }) })
   open('/map')
-  expect(await screen.findByText(/12,345 problems in this area\. The numbers on the map show where/, {}, { timeout: 5000 })).toBeInTheDocument()
+  expect(await screen.findByText(/12,345 problems in this area\. The numbers on the map show where/)).toBeInTheDocument()
   expect(await screen.findByTitle('12,345 problems here. Zoom in.')).toHaveTextContent('12k')
 })
 
@@ -216,7 +216,7 @@ const publicIssue = { issue: mapIssue, steps: [{ status: 'REPORTED', at: '2026-1
 test('a visitor reads a public issue without private parts', async () => {
   fakeServer({ '/refresh': noCookie, '/public/issues/1': () => ({ status: 200, data: publicIssue }) })
   open('/issues/1')
-  expect(await screen.findByRole('heading', { name: 'Water leak #1' }, { timeout: 5000 })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Water leak #1' })).toBeInTheDocument()
   expect(screen.getByText('Closed without proof')).toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'After' })).getByRole('button', { name: 'Open after photo 1' })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Your report' })).not.toBeInTheDocument()
@@ -225,5 +225,5 @@ test('a visitor reads a public issue without private parts', async () => {
 test('an issue that is not public looks like one that does not exist', async () => {
   fakeServer({ '/refresh': noCookie })
   open('/issues/1')
-  expect(await screen.findByRole('heading', { name: 'Page not found' }, { timeout: 5000 })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
 })
