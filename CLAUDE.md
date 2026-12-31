@@ -2,17 +2,12 @@
 
 Civic issue reporting where a fix counts only after the people who reported it can confirm or dispute it. `docs/DESIGN.md` is the source of truth for scope, schema, API and lifecycle. Read the relevant section before starting a task.
 
-## Working with me
+## How to work
 
-- I am a final-year IT student building this for my resume and must be able to defend every part in an interview.
-- Work through the milestones in DESIGN.md section 11 in order, in small steps. When a milestone's checks and tests pass, summarise it briefly and continue to the next one.
-- You write all the code, including the core logic: duplicate locking, lifecycle rules and priority scoring. Do not pause for me to write code, and do not ask me interview questions.
-- Stop only if something fails or you need a decision from me.
-- Before each step, give a short plan: files, endpoints, and the main decision with one alternative.
-- In each milestone summary, show in simple steps how to run it and what I should see.
-- Keep `docs/LEARN.md` up to date. I am new to these topics. For each core part explain in simple words: the problem, how our code solves it, a small example, which file to read, and 3 interview questions with answers. Update it in the same step as the code.
-- If a request conflicts with DESIGN.md, say so. If the design is wrong, propose a change to it.
+- DESIGN.md section 11 lists the milestones. All are built. Work in small steps, and give a short plan before each: files, endpoints, and the main decision with one alternative.
+- If a request conflicts with DESIGN.md, say so. If the design is wrong, propose a change to it, and update it in the same step as the code.
 - Never present a stub as finished. Mark unfinished work clearly.
+- Say how to try a change and what one should see.
 
 ## Stack
 
@@ -29,10 +24,12 @@ Check current documentation for Spring Boot 4; many online examples target versi
 
 ```
 backend/     Spring Boot application
-frontend/    React application
-docs/        DESIGN.md, LEARN.md, PERFORMANCE.md
-loadtest/    seed.sql, run.mjs and their results
-compose.yaml PostgreSQL with PostGIS
+frontend/    React application; e2e/ has the browser tests
+docs/        DESIGN.md, PERFORMANCE.md, images/
+loadtest/    seed.sql, run.mjs, two-servers.mjs and their results
+scripts/     secrets on the first start, backup, restore
+compose.yaml       the whole app; compose.demo.yaml adds demo data
+compose.dev.yaml   only the database, for working on the code
 ```
 
 ## Rules that must hold
@@ -89,13 +86,18 @@ Keep current as the project grows. Ports: backend 8081, frontend 5173, phone tes
 `$env:JAVA_HOME = "C:\Program Files\Java\jdk-21"`
 
 - First time only: copy `.env.example` to `.env` and fill in both secrets; `cd frontend; npm ci`
-- Database: `docker compose up -d`
-- Backend: `cd backend; .\mvnw spring-boot:run`
+- Whole app in Docker, port 8088: `docker compose up`. With demo data: `docker compose -f compose.yaml -f compose.demo.yaml up`
+- Database for development: `docker compose -f compose.dev.yaml up -d`
+- Backend: `cd backend; .\mvnw spring-boot:run`. API documentation: http://localhost:8081/swagger-ui.html
 - Backend tests: `cd backend; .\mvnw verify` (Docker must be running)
 - Frontend: `cd frontend; npm run dev`, then open http://localhost:5173
 - On a phone (same Wi-Fi): `cd frontend; npm run phone`, then open the `https://<Wi-Fi address>:5174` it prints and accept the certificate warning. Development only; it serves a build, so run it again after changes. Never weaken the cookie settings instead.
 - Frontend checks: `cd frontend; npm run lint; npm test; npm run build`
+- Browser tests: `cd frontend; npm run e2e` (starts its own copy in Docker on port 8090 and removes it)
+- Backup and restore: see "Backup and restore" in `README.md`
+- Two backends together: `node loadtest/two-servers.mjs`
 - Load test: see "Repeat it" in `docs/PERFORMANCE.md`. It uses its own database on port 5433 and backend on 8082. Never point it at the real database.
+- Stop the backend before running Maven: both use `backend/target`.
 
 ## Git
 
