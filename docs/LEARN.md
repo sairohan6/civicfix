@@ -16,6 +16,8 @@ Words used often:
 
 **Example.** You sign in and get refresh token A. After 15 minutes the app swaps A for B. A thief who copied A tries it later. The server sees that A was already used, and ends all your sessions. You sign in again; the thief has nothing.
 
+**One exception.** If you reload the page while the swap is under way, B never reaches you, and you honestly send A again. So A keeps working for 30 seconds. A browser test found this: before, such a reload signed people out on all their devices.
+
 **Read.** `backend/src/main/java/com/civicfix/identity/domain/AuthService.java`, method `refresh`.
 
 **Interview questions**
@@ -510,3 +512,51 @@ The browser asks "how many unread?" every 30 seconds. This is called **polling**
 1. *What lets you add servers easily?* They are **stateless**: any server can answer any request, because sign-in is a signed token and the data is in the database.
 2. *What would you still have to change?* The photos are in a folder that both servers must see. With servers on different machines, they need shared storage.
 3. *How do two servers share a job without doing it twice?* Each takes rows with `FOR UPDATE SKIP LOCKED` and leaves out those the other one holds. A unique key is the safety net.
+
+## 30. The whole app with one command
+
+**Problem.** Someone who finds the project on GitHub should not have to install Java, Node and a database, or invent passwords. And no password may be in Git.
+
+**Our solution.** `docker compose up` builds three containers: nginx with the website, the backend, and the database. Before them, a tiny container makes random passwords and stores them in a Docker volume. Later starts find them there and change nothing.
+
+**Example.** The database starts and says "healthy" only when it answers. Only then does the backend start. Only when the backend is healthy does nginx start. So nobody sees an error page during the start.
+
+**Read.** `compose.yaml`, `scripts/make-secrets.sh` and `frontend/nginx.conf.template`.
+
+**Interview questions**
+
+1. *Why is nginx in front?* The browser sees one address for the website and the API, so the sign-in cookie works without special rules. nginx also compresses files and sends the security headers.
+2. *Why build in one image and run in another?* The build needs the JDK and Maven, running needs only Java. The second image is smaller and has less in it to attack.
+3. *What did you find in the logs?* nginx wrote whole addresses into its log, and the nearby search has the person's position in the address. Now the log leaves out everything after the question mark.
+
+## 31. A backup you can trust
+
+**Problem.** Many people make backups. Few have ever restored one. A backup that was never restored is only a hope.
+
+**Our solution.** One script saves the database and the photos, with a checksum for each file. Another checks them and restores into a **new** database. Only when that has worked are the names swapped. The old database stays.
+
+**Example.** We restored a backup into a second, empty installation and compared checksums of the tables and all 241 photos: identical. Then we changed one byte in a backup. The restore refused it.
+
+**Read.** `scripts/backup.sh` and `scripts/restore.sh`.
+
+**Interview questions**
+
+1. *Why save the database first and the photos second?* A photo file is written before its row. So every row in the database copy has its file in the later photo copy.
+2. *Why not restore over the old database?* If the backup breaks halfway, you would have neither the old nor the new one.
+3. *Why does the backup get its final name last?* If the computer stops in the middle, the unfinished folder keeps another name, so nobody mistakes it for a good backup.
+
+## 32. Testing like a person
+
+**Problem.** Each part can pass its own tests, and the whole can still fail: a wrong address in nginx, a cookie the browser refuses, a button that never appears.
+
+**Our solution.** A few tests use a real browser on the real app in Docker. The main one plays four people: a citizen reports, an admin reviews and assigns, a worker repairs, the citizen disputes, it is repaired again and confirmed, and a visitor looks at the result.
+
+**Example.** The first version waited for the words "Under review" after the dispute. The timeline already showed them, from before. So the test ran on too early and failed. Now it waits for "Thank you. The issue is open again."
+
+**Read.** `frontend/e2e/journey.spec.ts` and `frontend/e2e/run.mjs`.
+
+**Interview questions**
+
+1. *Why only two browser tests, and over 500 others?* Browser tests are slow and break easily. Small tests check the many rules. Browser tests check that the parts fit together.
+2. *What makes a browser test unreliable?* Waiting for the wrong thing, or for a fixed time. Wait for something that is only true when the step is done.
+3. *How do the tests not touch real data?* They start their own copy with its own database and port, and remove it afterwards.
