@@ -120,3 +120,63 @@ test('people only see the pages of their role', async ({ browser }) => {
   await page.goto('/nothing-here')
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
 })
+
+test('a super admin changes the setup, moves an issue, and shuts out an account', async ({ browser }) => {
+  const [boss, leaver] = await Promise.all([person(browser, false), person(browser, true)])
+  const stamp = Date.now()
+  await signIn(boss, 'super')
+
+  await test.step('a new department and category can be used at once', async () => {
+    await boss.goto('/admin/setup')
+    await button(boss, 'Add a department').click()
+    await boss.getByLabel('Name of the department').fill(`Parks ${stamp}`)
+    await button(boss, 'Save').click()
+    await expect(button(boss, `Edit Parks ${stamp}`)).toBeVisible()
+
+    await button(boss, 'Add a category').click()
+    await boss.getByLabel('Name of the category').fill(`Broken bench ${stamp}`)
+    await boss.getByLabel('Department').selectOption(`Parks ${stamp}`)
+    await boss.getByLabel('Hours to repair it').fill('72')
+    await boss.getByLabel('Same problem within (metres)').fill('20')
+    await button(boss, 'Save').click()
+    await expect(button(boss, `Edit Broken bench ${stamp}`)).toBeVisible()
+    await boss.goto('/report')
+    await expect(boss.getByText(`Broken bench ${stamp}`)).toBeVisible()
+  })
+
+  await test.step('an issue moves there, with the reason in its history', async () => {
+    await boss.goto('/admin')
+    await boss.getByRole('link', { name: /#\d+$/ }).first().click()
+    await boss.getByRole('link', { name: 'Open as a page' }).click()
+    const move = boss.locator('form', { hasText: 'Move to another department' }).or(
+      boss.locator('details', { hasText: 'Move to another department' })).last()
+    await boss.getByText('Move to another department').click()
+    await move.getByLabel('Department').selectOption(`Parks ${stamp}`)
+    await move.getByLabel('Why?').fill('This is inside the park.')
+    await button(boss, 'Move').click()
+    await expect(boss.getByText('The issue was moved.')).toBeVisible()
+    await expect(boss.getByText(/This is inside the park\./)).toBeVisible()
+  })
+
+  await test.step('a disabled account is signed out and cannot come back', async () => {
+    const email = `leaver-${stamp}@example.com`
+    await leaver.goto('/register')
+    await leaver.getByLabel('Full name').fill('Leaving Soon')
+    await leaver.getByLabel('Email').fill(email)
+    await leaver.getByLabel('Password').fill('correct horse battery')
+    await button(leaver, 'Create account').click()
+    await expect(leaver.getByRole('heading', { name: /^Hello/ })).toBeVisible()
+
+    await boss.goto('/admin/staff')
+    await boss.getByLabel('Email of the citizen').fill(email)
+    await button(boss, 'Disable account').click()
+    await expect(boss.getByText('The account is disabled and signed out.')).toBeVisible()
+
+    await leaver.goto('/account')
+    await expect(leaver.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    await leaver.getByLabel('Email').fill(email)
+    await leaver.getByLabel('Password').fill('correct horse battery')
+    await button(leaver, 'Sign in').click()
+    await expect(leaver.getByText('Email or password is incorrect.')).toBeVisible()
+  })
+})

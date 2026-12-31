@@ -108,7 +108,7 @@ Java 21, Spring Boot 4.1, Spring Security, JPA, Flyway, PostgreSQL 18 with PostG
 |---|---|
 | Backend tests, against a real PostGIS | 390 |
 | Frontend tests | 136 |
-| Browser tests: report, review, assign, repair, dispute, repair again, confirm | 2, also in CI |
+| Browser tests: the whole journey from report to confirmation, setup by a super admin, and pages per role | 3, also in CI |
 | Lighthouse accessibility, 10 screens, phone and laptop | 100 on all |
 | Lighthouse performance, same screens | laptop 98 to 100; phone 94 to 100, and 86 for the map |
 
