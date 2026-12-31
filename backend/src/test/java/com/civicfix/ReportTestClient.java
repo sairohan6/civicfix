@@ -93,6 +93,24 @@ public class ReportTestClient {
         }
     }
 
+    /** A multipart form with this many photos and pairs of field names and values. */
+    public Result form(long userId, String path, int photos, Object... fields) {
+        var request = multipart(path);
+        for (int i = 0; i < photos; i++) {
+            request.file(new MockMultipartFile("photos", "a.jpg", "image/jpeg", TestPhotos.jpeg()));
+        }
+        for (int i = 0; i < fields.length; i += 2) {
+            request.param(fields[i].toString(), fields[i + 1].toString());
+        }
+        request.with(jwt().jwt(j -> j.subject("" + userId)));
+        try {
+            var response = mvc.perform(request).andReturn().getResponse();
+            return new Result(response.getStatus(), response.getContentAsString());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Null department for a super admin. */
     public long staff(String role, Long departmentId) {
         long id = citizen();
