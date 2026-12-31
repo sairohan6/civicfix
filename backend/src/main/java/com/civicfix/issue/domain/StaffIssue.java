@@ -2,8 +2,8 @@ package com.civicfix.issue.domain;
 
 import java.time.Instant;
 
-/** What an admin of the issue's department sees, exact place included. */
-public record AdminIssue(
+/** What the issue's admins and its worker see, exact place included. */
+public record StaffIssue(
         long id,
         long version,
         String category,
@@ -16,4 +16,6 @@ public record AdminIssue(
         Instant createdAt,
         Instant dueAt,
         boolean overdue,
-        Long mergedIntoId) {}
+        Long mergedIntoId,
+        int resolutionRound,
+        int reopenCount) {}
