@@ -12,6 +12,8 @@ export interface SessionState {
 
 export const SessionContext = createContext<SessionState | null>(null)
 
+export const isAdmin = (user: User | null) => user?.role === 'DEPT_ADMIN' || user?.role === 'SUPER_ADMIN'
+
 export function useSession(): SessionState {
   const session = useContext(SessionContext)
   if (!session) throw new Error('useSession needs a SessionProvider above it')
