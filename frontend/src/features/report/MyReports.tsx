@@ -10,6 +10,7 @@ import { CardListSkeleton } from '../../components/Skeleton'
 import { formatDate } from '../../components/formatDate'
 import { StatusBadge } from '../../components/StatusBadge'
 import { Timeline } from '../../components/Timeline'
+import { FixQuestion } from './FixQuestion'
 import { ReportPhoto } from './ReportPhoto'
 
 export function MyReports() {
@@ -43,6 +44,13 @@ export function MyReports() {
     setRequest({ page })
   }
 
+  /** An answer can change several reports at once, so the whole list is loaded again. */
+  function startOver() {
+    setReports([])
+    setTotalPages(null)
+    load(0)
+  }
+
   if (totalPages === null) {
     return failure ? (
       <EmptyState title="Your reports did not load"
@@ -59,7 +67,7 @@ export function MyReports() {
   return (
     <>
       <ul className="space-y-3">
-        {reports.map((report) => <li key={report.id}><ReportCard report={report} /></li>)}
+        {reports.map((report) => <li key={report.id}><ReportCard report={report} onAnswered={startOver} /></li>)}
       </ul>
       {failure && <p role="alert" className="mt-4 text-danger">{failure}</p>}
       {request.page + 1 < totalPages || failure ? (
@@ -72,7 +80,7 @@ export function MyReports() {
   )
 }
 
-function ReportCard({ report }: { report: MyReport }) {
+function ReportCard({ report, onAnswered }: { report: MyReport; onAnswered: () => void }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -88,6 +96,7 @@ function ReportCard({ report }: { report: MyReport }) {
       <p className="mt-3 text-caption text-muted">
         Reported on <time dateTime={report.createdAt}>{formatDate(report.createdAt)}</time>
       </p>
+      {report.status === 'RESOLVED' && <FixQuestion issueId={report.issueId} onAnswered={onAnswered} />}
       <History report={report} />
     </Card>
   )
