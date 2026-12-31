@@ -98,7 +98,7 @@ class PhotoProcessor {
         int h = Math.max(1, (int) Math.round(source.getHeight() * scale));
         boolean sideways = orientation >= 5 && orientation <= 8;
 
-        BufferedImage target = new BufferedImage(sideways ? h : w, sideways ? w : h, BufferedImage.TYPE_INT_RGB);
+        BufferedImage target = new BufferedImage(sideways ? h : w, sideways ? w : h, BufferedImage.TYPE_3BYTE_BGR); // what the encoder reads fastest
         Graphics2D g = target.createGraphics();
         g.setColor(Color.WHITE); // shows through transparent PNGs
         g.fillRect(0, 0, target.getWidth(), target.getHeight());
