@@ -1,0 +1,38 @@
+{
+  "users": 10,
+  "warmUpMs": 5000,
+  "rounds": 3,
+  "roundMs": 5000,
+  "results": {
+    "nearby": {
+      "requests": 18138,
+      "perSecond": 1207.5,
+      "p50": 8,
+      "p95": 13,
+      "p99": 16.8,
+      "p95ByRound": [
+        15,
+        11.6,
+        12.1
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 0.1
+    },
+    "nearby-without-index": {
+      "requests": 2036,
+      "perSecond": 134.3,
+      "p50": 74,
+      "p95": 114.8,
+      "p99": 138,
+      "p95ByRound": [
+        112.7,
+        120.1,
+        115.5
+      ],
+      "errors": 0,
+      "errorKinds": {},
+      "averageKb": 0.1
+    }
+  }
+}

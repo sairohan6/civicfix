@@ -28,3 +28,6 @@ desktop.ini
 # Local tool runtime files
 .github/modernize/
 .claude/settings.local.json
+
+# Load test: throwaway passwords and raw output
+loadtest/.work/

@@ -1,0 +1,101 @@
+With the spatial index
+
+                          Index Cond: (location && _st_expand('0101000020E6100000F62D596BD49953400D39D82399663140'::geography, (c.duplicate_radius_m)::double precision))
+                          Index Searches: 1
+                          Buffers: shared hit=7
+Planning:
+  Buffers: shared hit=443
+Planning Time: 15.849 ms
+Execution Time: 14.125 ms
+Limit  (cost=181.27..181.28 rows=1 width=16) (actual time=0.101..0.102 rows=1.00 loops=1)
+  Buffers: shared hit=11
+  ->  Sort  (cost=181.27..181.28 rows=1 width=16) (actual time=0.100..0.100 rows=1.00 loops=1)
+        Sort Key: (st_distance(i.location, '0101000020E6100000F62D596BD49953400D39D82399663140'::geography, true)), i.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=11
+        ->  Nested Loop  (cost=4.48..181.26 rows=1 width=16) (actual time=0.092..0.094 rows=1.00 loops=1)
+              Buffers: shared hit=11
+              ->  Seq Scan on category c  (cost=0.00..1.09 rows=1 width=12) (actual time=0.010..0.012 rows=1.00 loops=1)
+                    Filter: (id = 4)
+                    Rows Removed by Filter: 6
+                    Buffers: shared hit=1
+              ->  Bitmap Heap Scan on civic_issue i  (cost=4.48..167.67 rows=1 width=48) (actual time=0.075..0.076 rows=1.00 loops=1)
+                    Filter: ((category_id = 4) AND (status = ANY ('{REPORTED,UNDER_REVIEW,ASSIGNED,IN_PROGRESS}'::text[])) AND st_dwithin(location, '0101000020E6100000F62D596BD49953400D39D82399663140'::geography, (c.duplicate_radius_m)::double precision, true))
+                    Rows Removed by Filter: 2
+                    Heap Blocks: exact=3
+                    Buffers: shared hit=10
+                    ->  Bitmap Index Scan on ix_issue_location  (cost=0.00..4.48 rows=10 width=0) (actual time=0.049..0.049 rows=3.00 loops=1)
+                          Index Cond: (location && _st_expand('0101000020E6100000F62D596BD49953400D39D82399663140'::geography, (c.duplicate_radius_m)::double precision))
+                          Index Searches: 1
+                          Buffers: shared hit=7
+Planning Time: 0.295 ms
+Execution Time: 0.136 ms
+
+Without it
+
+Limit  (cost=11152.49..11152.50 rows=1 width=16) (actual time=22.100..24.729 rows=1.00 loops=1)
+  Buffers: shared hit=1903
+  ->  Sort  (cost=11152.49..11152.50 rows=1 width=16) (actual time=22.097..24.725 rows=1.00 loops=1)
+        Sort Key: (st_distance(i.location, '0101000020E6100000F62D596BD49953400D39D82399663140'::geography, true)), i.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=1903
+        ->  Gather  (cost=1194.89..11152.48 rows=1 width=16) (actual time=17.967..24.682 rows=1.00 loops=1)
+              Workers Planned: 1
+              Workers Launched: 1
+              Buffers: shared hit=1897
+              ->  Nested Loop  (cost=194.89..10152.38 rows=1 width=16) (actual time=8.828..10.142 rows=0.50 loops=2)
+                    Join Filter: st_dwithin(i.location, '0101000020E6100000F62D596BD49953400D39D82399663140'::geography, (c.duplicate_radius_m)::double precision, true)
+                    Rows Removed by Join Filter: 517
+                    Buffers: shared hit=1897
+                    ->  Parallel Bitmap Heap Scan on civic_issue i  (cost=194.89..2479.61 rows=612 width=48) (actual time=0.625..3.389 rows=517.50 loops=2)
+                          Recheck Cond: (status = ANY ('{REPORTED,UNDER_REVIEW,ASSIGNED,IN_PROGRESS}'::text[]))
+                          Filter: (category_id = 4)
+                          Rows Removed by Filter: 2830
+                          Heap Blocks: exact=1493
+                          Buffers: shared hit=1552
+                          ->  Bitmap Index Scan on ix_issue_due  (cost=0.00..194.63 rows=6870 width=0) (actual time=0.928..0.929 rows=6881.00 loops=1)
+                                Index Searches: 1
+                                Buffers: shared hit=39
+                    ->  Materialize  (cost=0.00..1.09 rows=1 width=12) (actual time=0.000..0.000 rows=1.00 loops=1035)
+                          Storage: Memory  Maximum Storage: 17kB
+                          Buffers: shared hit=1
+                          ->  Seq Scan on category c  (cost=0.00..1.09 rows=1 width=12) (actual time=0.013..0.022 rows=1.00 loops=1)
+                                Filter: (id = 4)
+                                Rows Removed by Filter: 6
+                                Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=390
+Planning Time: 16.468 ms
+Execution Time: 24.826 ms
+Limit  (cost=11152.49..11152.50 rows=1 width=16) (actual time=17.323..19.819 rows=1.00 loops=1)
+  Buffers: shared hit=1553
+  ->  Sort  (cost=11152.49..11152.50 rows=1 width=16) (actual time=17.321..19.815 rows=1.00 loops=1)
+        Sort Key: (st_distance(i.location, '0101000020E6100000F62D596BD49953400D39D82399663140'::geography, true)), i.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=1553
+        ->  Gather  (cost=1194.89..11152.48 rows=1 width=16) (actual time=5.456..19.796 rows=1.00 loops=1)
+              Workers Planned: 1
+              Workers Launched: 1
+              Buffers: shared hit=1553
+              ->  Nested Loop  (cost=194.89..10152.38 rows=1 width=16) (actual time=2.591..4.339 rows=0.50 loops=2)
+                    Join Filter: st_dwithin(i.location, '0101000020E6100000F62D596BD49953400D39D82399663140'::geography, (c.duplicate_radius_m)::double precision, true)
+                    Rows Removed by Join Filter: 517
+                    Buffers: shared hit=1553
+                    ->  Parallel Bitmap Heap Scan on civic_issue i  (cost=194.89..2479.61 rows=612 width=48) (actual time=0.804..2.276 rows=517.50 loops=2)
+                          Recheck Cond: (status = ANY ('{REPORTED,UNDER_REVIEW,ASSIGNED,IN_PROGRESS}'::text[]))
+                          Filter: (category_id = 4)
+                          Rows Removed by Filter: 2830
+                          Heap Blocks: exact=1493
+                          Buffers: shared hit=1552
+                          ->  Bitmap Index Scan on ix_issue_due  (cost=0.00..194.63 rows=6870 width=0) (actual time=1.190..1.191 rows=6881.00 loops=1)
+                                Index Searches: 1
+                                Buffers: shared hit=39
+                    ->  Materialize  (cost=0.00..1.09 rows=1 width=12) (actual time=0.000..0.000 rows=1.00 loops=1035)
+                          Storage: Memory  Maximum Storage: 17kB
+                          Buffers: shared hit=1
+                          ->  Seq Scan on category c  (cost=0.00..1.09 rows=1 width=12) (actual time=0.011..0.013 rows=1.00 loops=1)
+                                Filter: (id = 4)
+                                Rows Removed by Filter: 6
+                                Buffers: shared hit=1
+Planning Time: 0.322 ms
+Execution Time: 19.914 ms
