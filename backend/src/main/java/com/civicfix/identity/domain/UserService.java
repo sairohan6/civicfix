@@ -43,6 +43,19 @@ public class UserService {
                 .map(AppUser::getId).collect(Collectors.toSet());
     }
 
+    /**
+     * Who looks after a department. If it has no admin yet, the super admins do, so that nothing goes
+     * unnoticed.
+     */
+    public List<Long> adminIds(long departmentId) {
+        List<Long> admins = users.findEnabledIds(Role.DEPT_ADMIN, departmentId);
+        return admins.isEmpty() ? superAdminIds() : admins;
+    }
+
+    public List<Long> superAdminIds() {
+        return users.findEnabledIds(Role.SUPER_ADMIN, null);
+    }
+
     /** Without a department: the staff of all of them. */
     public List<AppUser> staff(Long departmentId) {
         return users.findStaff(departmentId);
