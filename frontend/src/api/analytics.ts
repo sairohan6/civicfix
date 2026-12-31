@@ -7,6 +7,7 @@ export interface Counts {
   verified: number
   /** Closed without enough answers. Never shown as a success. */
   unverified: number
+  rejected: number
 }
 
 export interface CountedGroup {
@@ -24,6 +25,29 @@ export interface Summary {
   /** Most open first. */
   categories: CountedGroup[]
   departments: CountedGroup[]
+  /** The last twelve, oldest first. */
+  weeks: Week[]
+}
+
+export interface Week {
+  /** A Monday, like 2026-12-28. */
+  start: string
+  reported: number
+  verified: number
+  unverified: number
+}
+
+/** All departments together, for everyone. */
+export interface PublicTotals {
+  open: number
+  awaiting: number
+  verified: number
+  unverified: number
+  verifiedRate: number | null
+}
+
+export async function getPublicTotals(signal?: AbortSignal): Promise<PublicTotals> {
+  return (await api.get<PublicTotals>('/public/totals', { signal })).data
 }
 
 export async function getSummary(signal?: AbortSignal): Promise<Summary> {

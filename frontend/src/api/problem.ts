@@ -14,7 +14,12 @@ export interface Problem {
 export function toProblem(error: unknown): Problem {
   if (axios.isAxiosError(error) && error.response) {
     const body = error.response.data as { detail?: string; errors?: Record<string, string>; candidates?: NearbyIssue[] } | undefined
-    if (body?.detail) return { status: error.response.status, message: body.detail, fields: body.errors ?? {}, candidates: body.candidates }
+    return {
+      status: error.response.status,
+      message: body?.detail ?? 'CivicFix could not answer. Try again in a moment.',
+      fields: body?.errors ?? {},
+      candidates: body?.candidates,
+    }
   }
   return { message: 'Could not reach CivicFix. Check your connection and try again.', fields: {} }
 }

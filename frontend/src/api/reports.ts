@@ -13,6 +13,8 @@ export interface MyReport {
   status: IssueStatus
   closureReason: ClosureReason | null
   createdAt: string
+  latitude: number
+  longitude: number
   photoIds: number[]
 }
 
@@ -53,6 +55,11 @@ export async function getCategories(signal?: AbortSignal): Promise<Category[]> {
 
 export async function getMyReports(page: number, signal?: AbortSignal): Promise<Page<MyReport>> {
   return (await api.get<Page<MyReport>>('/reports/mine', { params: { page, size: 10 }, signal })).data
+}
+
+/** The caller's own reports of one issue. */
+export async function getMyReportsOf(issueId: number, signal?: AbortSignal): Promise<MyReport[]> {
+  return (await api.get<MyReport[]>(`/reports/mine/${issueId}`, { signal })).data
 }
 
 /** Photos need the access token, which an <img> tag cannot send. */
