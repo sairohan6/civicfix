@@ -41,6 +41,8 @@ class IssueController {
             @NotNull(message = "Choose how serious it is.") @Min(1) @Max(4) Integer severity,
             @NotNull Set<@NotNull Long> approvedPhotoIds) {}
 
+    record PhotosRequest(@NotNull Long version, @NotNull Set<@NotNull Long> approvedPhotoIds) {}
+
     record RejectRequest(
             @NotNull Long version,
             @NotNull(message = "Give a reason.")
@@ -84,6 +86,12 @@ class IssueController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void review(@PathVariable long id, @Valid @RequestBody ReviewRequest r, @AuthenticationPrincipal Jwt jwt) {
         reviews.review(CurrentUser.id(jwt), id, r.version(), r.severity(), r.approvedPhotoIds());
+    }
+
+    @PostMapping("/{id}/photos")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void approvePhotos(@PathVariable long id, @Valid @RequestBody PhotosRequest r, @AuthenticationPrincipal Jwt jwt) {
+        reviews.approvePhotos(CurrentUser.id(jwt), id, r.version(), r.approvedPhotoIds());
     }
 
     @PostMapping("/{id}/reject")
