@@ -1,0 +1,43 @@
+# Only the database, for working on the code: the backend and frontend run outside Docker.
+# To just use CivicFix, see compose.yaml. The two never share data.
+services:
+  db:
+    image: postgis/postgis:18-3.7
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # PostgreSQL 18 images keep data in a versioned folder under this path.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP on purpose: the temporary server used during init has no TCP listener.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # docker compose -f compose.dev.yaml run --rm backup      writes to ./backups
+  # docker compose -f compose.dev.yaml run --rm restore /backups/<name>      stop the backend first
+  backup: &tool
+    image: postgis/postgis:18-3.7
+    profiles: [tools]
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER}
+      PGDATABASE: ${POSTGRES_DB}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./backups:/backups
+      - ./backend/uploads:/uploads
+    entrypoint: ["sh", "/scripts/backup.sh"]
+  restore:
+    <<: *tool
+    entrypoint: ["sh", "/scripts/restore.sh"]
+
+volumes:
+  db-data:

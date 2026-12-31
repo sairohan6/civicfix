@@ -2,3 +2,5 @@
 mvnw text eol=lf
 *.sh text eol=lf
 *.cmd text eol=crlf
+nginx.conf.template text eol=lf
+Dockerfile text eol=lf

@@ -1,21 +1,99 @@
+# The whole of CivicFix with one command: docker compose up
+# Then open http://localhost:8080. It needs no settings and nothing else installed.
+#
+# With invented issues and an account for each role:
+#   docker compose -f compose.yaml -f compose.demo.yaml up
+#
+# To work on the code instead, use compose.dev.yaml. See README.md.
+name: civicfix-app
+
 services:
+  # Makes the passwords on the first start and keeps them in a volume, so that none has to be in Git.
+  secrets:
+    image: postgis/postgis:18-3.7
+    entrypoint: ["sh", "/make-secrets.sh"]
+    network_mode: none
+    volumes:
+      - ./scripts/make-secrets.sh:/make-secrets.sh:ro
+      - secrets:/secrets
+
   db:
     image: postgis/postgis:18-3.7
+    depends_on: { secrets: { condition: service_completed_successfully } }
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
-    ports:
-      - "127.0.0.1:5432:5432"
+      POSTGRES_DB: civicfix
+      POSTGRES_USER: civicfix
+      POSTGRES_PASSWORD_FILE: /secrets/POSTGRES_PASSWORD
+    # Without this, an error writes the whole row to the log, with emails and places.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     volumes:
+      - secrets:/secrets:ro
       # PostgreSQL 18 images keep data in a versioned folder under this path.
       - db-data:/var/lib/postgresql
     healthcheck:
       # Over TCP on purpose: the temporary server used during init has no TCP listener.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "civicfix"]
       interval: 5s
       timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DB_HOST: db
+      POSTGRES_DB: civicfix
+      POSTGRES_USER: civicfix
+      # Every file in the folder is a setting with the name of the file.
+      SPRING_CONFIG_IMPORT: "configtree:/secrets/"
+      MEDIA_DIR: /uploads
+      # The web server in front passes on the visitor's address, which the login limit needs.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      # Register in the app, then start once with this set to your email to become the first super admin.
+      FIRST_ADMIN_EMAIL: ${FIRST_ADMIN_EMAIL:-}
+      VERIFICATION_WINDOW: ${VERIFICATION_WINDOW:-7d}
+    volumes:
+      - secrets:/secrets:ro
+      - uploads:/uploads
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8081/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      start_period: 60s
       retries: 20
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    depends_on: { backend: { condition: service_healthy } }
+    ports:
+      # Only this computer can open it. Browsers accept the sign-in cookie over plain http only for localhost.
+      - "127.0.0.1:${CIVICFIX_PORT:-8080}:8080"
+    restart: unless-stopped
+
+  # docker compose run --rm backup      writes to ./backups
+  # docker compose stop backend, then: docker compose run --rm restore /backups/<name>
+  backup: &tool
+    image: postgis/postgis:18-3.7
+    profiles: [tools]
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      PGHOST: db
+      PGUSER: civicfix
+      PGDATABASE: civicfix
+      PASSWORD_FILE: /secrets/POSTGRES_PASSWORD
+    volumes:
+      - secrets:/secrets:ro
+      - ./scripts:/scripts:ro
+      - ./backups:/backups
+      - uploads:/uploads
+    entrypoint: ["sh", "/scripts/backup.sh"]
+  restore:
+    <<: *tool
+    entrypoint: ["sh", "/scripts/restore.sh"]
 
 volumes:
   db-data:
+  uploads:
+  secrets:
