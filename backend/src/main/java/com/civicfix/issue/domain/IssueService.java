@@ -7,6 +7,7 @@ import com.civicfix.identity.domain.Admin;
 import com.civicfix.identity.domain.UserService;
 import com.civicfix.issue.data.CategoryRepository;
 import com.civicfix.issue.data.CivicIssueRepository;
+import com.civicfix.issue.data.IssueCount;
 import com.civicfix.issue.data.StatusHistoryRepository;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
@@ -20,6 +21,7 @@ import java.util.stream.Collectors;
 import org.locationtech.jts.geom.Point;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
@@ -41,8 +43,13 @@ public class IssueService {
     private static final int MAP_COLUMNS = 6;
     private static final int MAP_ROWS = 5;
 
+    /** Above this the queue says "more than". Counting a million rows for one page took most of its time. */
+    private static final int MAX_COUNTED = 10_000;
+
     private final CategoryRepository categories;
     private final CivicIssueRepository issues;
+    private final IssueCount count;
+    private final MapCells cells;
     private final StatusHistoryRepository history;
     private final UserService users;
     private final Clock clock;
@@ -50,11 +57,15 @@ public class IssueService {
     IssueService(
             CategoryRepository categories,
             CivicIssueRepository issues,
+            IssueCount count,
+            MapCells cells,
             StatusHistoryRepository history,
             UserService users,
             Clock clock) {
         this.categories = categories;
         this.issues = issues;
+        this.count = count;
+        this.cells = cells;
         this.history = history;
         this.users = users;
         this.clock = clock;
@@ -115,6 +126,9 @@ public class IssueService {
 
     /** For a box with too many issues to show one by one. */
     public List<MapGroup> groupsInBox(MapBox box, Set<IssueStatus> statuses, Long categoryId) {
+        if (cells.suit(box)) {
+            return cells.groups(box, statuses, categoryId, MAP_COLUMNS, MAP_ROWS);
+        }
         return issues.countInBox(box.west(), box.south(), box.east(), box.north(),
                         statuses.stream().map(Enum::name).toList(), categoryId, MAP_COLUMNS, MAP_ROWS).stream()
                 .map(r -> new MapGroup(r.getCount(), r.getLatitude(), r.getLongitude())).toList();
@@ -157,8 +171,11 @@ public class IssueService {
             }
             return cb.and(all.toArray(Predicate[]::new));
         };
-        return issues.findAll(wanted, Sorting.allowOnly(pageable, Set.of("priorityScore", "dueAt", "createdAt")))
-                .map(this::toStaffIssue);
+        Pageable page = Sorting.allowOnly(pageable, Set.of("priorityScore", "dueAt", "createdAt"));
+        // The category comes with each issue instead of one by one afterwards.
+        List<StaffIssue> found = issues.findBy(wanted, query -> query.project("category").slice(page))
+                .map(this::toStaffIssue).getContent();
+        return new PageImpl<>(found, page, count.upTo(MAX_COUNTED + 1, wanted));
     }
 
     @Transactional(readOnly = true)

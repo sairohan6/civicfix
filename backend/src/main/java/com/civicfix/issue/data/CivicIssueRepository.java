@@ -8,10 +8,6 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -82,6 +78,23 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long>, J
     List<GroupRow> countInBox(double west, double south, double east, double north,
             Collection<String> statuses, Long categoryId, int columns, int rows);
 
+    /** Every public issue, counted in squares of {@code size} degrees. */
+    @Query(nativeQuery = true, value = """
+            select category_id as categoryId, status, count(*) as count,
+                   avg(ST_Y(place)) as latitude, avg(ST_X(place)) as longitude
+            from (
+              select category_id, status, cast(location as geometry) as place from civic_issue
+              where status <> 'REJECTED' and closure_reason is distinct from 'MERGED'
+            ) shown
+            group by category_id, status, floor(ST_X(place) / :size), floor(ST_Y(place) / :size)
+            """)
+    List<CellRow> countInCells(double size);
+
+    interface CellRow extends GroupRow {
+        Long getCategoryId();
+        IssueStatus getStatus();
+    }
+
     interface GroupRow {
         Long getCount();
         Double getLatitude();
@@ -111,11 +124,6 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long>, J
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from CivicIssue i where i.id = :id")
     Optional<CivicIssue> findForUpdate(long id);
-
-    /** Loads the category with each issue instead of one by one afterwards. */
-    @Override
-    @EntityGraph(attributePaths = "category")
-    Page<CivicIssue> findAll(Specification<CivicIssue> wanted, Pageable pageable);
 
     /** Open issues of any category around another issue, nearest first. */
     @Query(nativeQuery = true, value = """

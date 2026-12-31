@@ -21,6 +21,9 @@ import { PriorityLine } from './Priority'
 import { readChoice, toQuery } from './queueChoice'
 import { QueueFilters } from './QueueFilters'
 
+/** The server stops counting here: with a million issues, an exact number takes a second and helps nobody. */
+const maxCounted = 10_000
+
 /** The list, and on wide screens the chosen issue beside it. */
 export function QueuePage() {
   const { user } = useSession()
@@ -82,7 +85,7 @@ export function QueuePage() {
               </EmptyState>
             ) : (
               <>
-                <p role="status" className="mb-2 text-caption text-muted">{count(queue.totalItems, 'issue', 'issues')}</p>
+                <p role="status" className="mb-2 text-caption text-muted">{queue.totalItems > maxCounted ? `More than ${maxCounted.toLocaleString('en-IN')} issues. Use the filters to find yours.` : count(queue.totalItems, 'issue', 'issues')}</p>
                 <ul className="@container divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
                   {queue.items.map((item) => (
                     <li key={item.issue.id} className={item.issue.id === opened ? 'bg-primary-tint' : ''}>

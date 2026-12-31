@@ -45,10 +45,15 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
 
     List<Report> findByIssueIdAndReporterIdOrderById(Long issueId, Long reporterId);
 
-    /** Uses ix_report_words. Every word must appear; the last one may be unfinished. */
+    /**
+     * Every word must appear; the last one may be unfinished. "Materialized" makes PostgreSQL find the
+     * reports first, which uses ix_report_words. Without it, the "limit" led it to read report by report.
+     */
     @Query(nativeQuery = true, value = """
-            select distinct issue_id from report
-            where to_tsvector('simple', description) @@ to_tsquery('simple', :words) limit :limit
+            with found as materialized (
+              select issue_id from report
+              where to_tsvector('simple', description) @@ to_tsquery('simple', :words))
+            select distinct issue_id from found limit :limit
             """)
     List<Long> findIssueIdsWithWords(String words, int limit);
 
