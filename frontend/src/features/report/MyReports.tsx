@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { getTimeline } from '../../api/admin'
 import { toProblem } from '../../api/problem'
 import { getMyReports, type MyReport } from '../../api/reports'
+import { useLoaded } from '../../api/useLoaded'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { CardListSkeleton } from '../../components/Skeleton'
 import { formatDate } from '../../components/formatDate'
 import { StatusBadge } from '../../components/StatusBadge'
+import { Timeline } from '../../components/Timeline'
 import { ReportPhoto } from './ReportPhoto'
 
 export function MyReports() {
@@ -85,8 +88,39 @@ function ReportCard({ report }: { report: MyReport }) {
       <p className="mt-3 text-caption text-muted">
         Reported on <time dateTime={report.createdAt}>{formatDate(report.createdAt)}</time>
       </p>
+      <History report={report} />
     </Card>
   )
+}
+
+/** Loaded only when opened, so a long list of reports stays quick. */
+function History({ report }: { report: MyReport }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mt-1">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="min-h-11 font-semibold text-primary underline">
+        {open ? 'Hide what has happened' : 'What has happened'}
+        <span className="sr-only"> to {report.category} from {formatDate(report.createdAt)}</span>
+      </button>
+      {open && <LoadedTimeline report={report} />}
+    </div>
+  )
+}
+
+function LoadedTimeline({ report: { issueId, closureReason } }: { report: MyReport }) {
+  const load = useCallback((signal: AbortSignal) => getTimeline(issueId, signal), [issueId])
+  const { data, failure, reload } = useLoaded(load)
+  if (failure) {
+    return (
+      <>
+        <p role="alert" className="text-danger">{failure}</p>
+        <Button variant="secondary" className="mt-2" onClick={reload}>Try again</Button>
+      </>
+    )
+  }
+  if (!data) return <p role="status" className="text-muted">Loading…</p>
+  return <div className="mt-2"><Timeline entries={data} closureReason={closureReason} /></div>
 }
 
 function NoReports() {

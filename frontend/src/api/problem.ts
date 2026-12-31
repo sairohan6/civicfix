@@ -2,6 +2,8 @@ import axios from 'axios'
 import type { NearbyIssue } from './issues'
 
 export interface Problem {
+  /** The HTTP status, if the server answered. */
+  status?: number
   message: string
   fields: Record<string, string>
   /** Sent with a 409 when a report may be a duplicate. */
@@ -12,7 +14,7 @@ export interface Problem {
 export function toProblem(error: unknown): Problem {
   if (axios.isAxiosError(error) && error.response) {
     const body = error.response.data as { detail?: string; errors?: Record<string, string>; candidates?: NearbyIssue[] } | undefined
-    if (body?.detail) return { message: body.detail, fields: body.errors ?? {}, candidates: body.candidates }
+    if (body?.detail) return { status: error.response.status, message: body.detail, fields: body.errors ?? {}, candidates: body.candidates }
   }
   return { message: 'Could not reach CivicFix. Check your connection and try again.', fields: {} }
 }
