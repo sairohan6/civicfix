@@ -1,13 +1,14 @@
 import { useCallback, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { toProblem } from '../../api/problem'
 import { getTask, resolveTask, startTask, type TaskDetails } from '../../api/tasks'
 import { useLoaded } from '../../api/useLoaded'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Disputes } from '../report/Disputes'
-import { EmptyState } from '../../components/EmptyState'
-import { formatDateTime } from '../../components/formatDate'
+import { LoadFailure } from '../../components/EmptyState'
+import { formatDateTime, fromNow } from '../../components/formatDate'
+import { Page } from '../../components/Page'
 import { PageHeader } from '../../components/PageHeader'
 import { severities } from '../../components/severity'
 import { CardListSkeleton } from '../../components/Skeleton'
@@ -15,8 +16,9 @@ import { StatusBadge } from '../../components/StatusBadge'
 import { useToast } from '../../components/toast'
 import { PlaceMap } from '../map/PlaceMap'
 import { PhotoPicker } from '../report/PhotoPicker'
-import type { PickedPhoto } from '../report/photos'
+import { usePhotos } from '../report/usePhotos'
 import { ReportPhoto } from '../report/ReportPhoto'
+import { Directions } from './TasksPage'
 import { currentPlace, type Place } from '../../components/currentPlace'
 
 export function TaskPage() {
@@ -24,29 +26,26 @@ export function TaskPage() {
   const load = useCallback((signal: AbortSignal) => getTask(id, signal), [id])
   const { data: task, failure, reload } = useLoaded(load)
   return (
-    <div className="mx-auto max-w-3xl px-5 py-6 lg:px-10 lg:py-10">
-      <Link to="/tasks" className="inline-block py-2.5 font-semibold text-primary underline">Back to my tasks</Link>
+    <Page>
       {failure ? (
-        <EmptyState title="The task did not load" action={<Button variant="secondary" onClick={reload}>Try again</Button>}>
-          <p role="alert">{failure} It may have been given to someone else.</p>
-        </EmptyState>
+        <LoadFailure title="The task did not load" message={`${failure} It may have been given to someone else.`} onRetry={reload} />
       ) : task ? (
         <Task task={task} reload={reload} />
       ) : (
         <CardListSkeleton label="Loading the task" />
       )}
-    </div>
+    </Page>
   )
 }
 
 function Task({ task: { issue, reports, disputes }, reload }: { task: TaskDetails; reload: () => void }) {
   return (
     <>
-      <PageHeader title={`${issue.category} #${issue.id}`} />
+      <PageHeader title={`${issue.category} #${issue.id}`} back={{ to: '/tasks', label: 'My tasks' }} actions={<Directions task={issue} />} />
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
         <StatusBadge status={issue.status} closureReason={null} />
         <span className={issue.overdue ? 'font-semibold text-danger' : 'text-muted'}>
-          {issue.overdue ? 'Overdue since' : 'Due'} {formatDateTime(issue.dueAt)}
+          {issue.overdue ? 'Overdue since' : 'Due'} {formatDateTime(issue.dueAt)} ({fromNow(issue.dueAt)})
         </span>
         <span className="text-muted">Severity {severities.find((s) => s.value === issue.severity)?.label}</span>
       </div>
@@ -81,7 +80,7 @@ function Task({ task: { issue, reports, disputes }, reload }: { task: TaskDetail
 function Work({ issue, reload }: { issue: TaskDetails['issue']; reload: () => void }) {
   const navigate = useNavigate()
   const showToast = useToast()
-  const [photos, setPhotos] = useState<PickedPhoto[]>([])
+  const [photos, setPhotos] = usePhotos()
   const [busy, setBusy] = useState(false)
   const [photoError, setPhotoError] = useState<string | undefined>()
   const [failure, setFailure] = useState<string | null>(null)
