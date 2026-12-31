@@ -1,6 +1,6 @@
 import { api } from './client'
 
-export interface Counts {
+interface Counts {
   open: number
   overdue: number
   awaiting: number

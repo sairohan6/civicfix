@@ -1,6 +1,6 @@
 import { api } from './client'
 
-export type NotificationType = 'REPORT_UPDATE' | 'TASK_ASSIGNED' | 'TASK_REMOVED' | 'ISSUE_ALERT'
+type NotificationType = 'REPORT_UPDATE' | 'TASK_ASSIGNED' | 'TASK_REMOVED' | 'ISSUE_ALERT'
 
 export interface Notification {
   id: number

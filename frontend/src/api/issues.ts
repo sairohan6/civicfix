@@ -53,7 +53,7 @@ export async function getNearbyIssues(
   return (await api.get<NearbyGroups>('/issues/nearby', { params, signal })).data
 }
 
-export interface MapGroup {
+interface MapGroup {
   count: number
   latitude: number
   longitude: number
