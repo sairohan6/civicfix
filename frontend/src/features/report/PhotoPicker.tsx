@@ -1,5 +1,5 @@
 import { Camera, ImagePlus, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '../../components/Button'
 import { FieldGroup } from '../../components/FieldShell'
 import { maxPhotos, preparePhoto, type PickedPhoto } from './photos'
@@ -8,9 +8,14 @@ interface Props {
   photos: PickedPhoto[]
   onChange: (update: (photos: PickedPhoto[]) => PickedPhoto[]) => void
   error?: string
+  label?: string
+  hint?: string
 }
 
-export function PhotoPicker({ photos, onChange, error }: Props) {
+const problemHint = `Add 1 to ${maxPhotos} photos of the problem. Avoid faces and number plates.`
+
+export function PhotoPicker({ photos, onChange, error, label = 'Photos', hint = problemHint }: Props) {
+  const id = useId()
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -51,8 +56,7 @@ export function PhotoPicker({ photos, onChange, error }: Props) {
 
   const full = photos.length >= maxPhotos
   return (
-    <FieldGroup id="photos" label="Photos" hint={`Add 1 to ${maxPhotos} photos of the problem. Avoid faces and number plates.`}
-      error={problem ?? error}>
+    <FieldGroup id={id} label={label} hint={hint} error={problem ?? error}>
       {photos.length > 0 && (
         <ul className="mt-2 grid grid-cols-3 gap-3 sm:max-w-md">
           {photos.map((photo, index) => (

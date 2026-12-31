@@ -22,6 +22,11 @@ export function RequireAdmin() {
   return isAdmin(user) ? <Outlet /> : <Navigate to="/" replace />
 }
 
+export function RequireWorker() {
+  const { user } = useSession()
+  return user?.role === 'WORKER' ? <Outlet /> : <Navigate to="/" replace />
+}
+
 /** The map is public: members keep their navigation, visitors get a plain header. */
 export function MapLayout() {
   const { status } = useSession()
