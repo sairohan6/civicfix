@@ -8,16 +8,21 @@ import com.civicfix.issue.domain.IssueService;
 import com.civicfix.issue.domain.IssueSummary;
 import com.civicfix.media.domain.ImageService;
 import com.civicfix.report.data.ReportRepository;
+import com.civicfix.report.data.ReportRepository.ReporterCount;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ReportService {
@@ -77,6 +82,26 @@ public class ReportService {
         Map<Long, List<Long>> photos = images.idsByReport(page.stream().map(Report::getId).toList());
         return page.map(r -> new MyReport(
                 r, summaries.get(r.getIssueId()), photos.getOrDefault(r.getId(), List.of())));
+    }
+
+    /** Different people, by issue. */
+    public Map<Long, Long> countReporters(Collection<Long> issueIds) {
+        return reports.countReporters(issueIds).stream()
+                .collect(Collectors.toMap(ReporterCount::getIssueId, ReporterCount::getReporters));
+    }
+
+    public List<Report> ofIssue(long issueId) {
+        return reports.findByIssueIdOrderByCreatedAtAscIdAsc(issueId);
+    }
+
+    public boolean hasReported(long userId, long issueId) {
+        return reports.existsByIssueIdAndReporterId(issueId, userId);
+    }
+
+    /** Part of a merge, see ReviewService. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void moveToIssue(long issueId, long targetId) {
+        reports.moveToIssue(issueId, targetId);
     }
 
     private Optional<Report> find(NewReport input, long reporterId) {

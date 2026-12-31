@@ -61,6 +61,22 @@ public class Image {
         return reportId;
     }
 
+    Long getIssueId() {
+        return issueId;
+    }
+
+    Long getUploadedBy() {
+        return uploadedBy;
+    }
+
+    boolean isPubliclyVisible() {
+        return publiclyVisible;
+    }
+
+    void setPubliclyVisible(boolean visible) {
+        this.publiclyVisible = visible;
+    }
+
     String getStorageKey() {
         return storageKey;
     }

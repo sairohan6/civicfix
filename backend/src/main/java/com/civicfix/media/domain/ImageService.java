@@ -1,6 +1,8 @@
 package com.civicfix.media.domain;
 
+import com.civicfix.common.errors.InvalidFieldException;
 import com.civicfix.common.errors.NotFoundException;
+import com.civicfix.issue.domain.IssueService;
 import com.civicfix.media.data.ImageRepository;
 import com.civicfix.media.data.ImageStorage;
 import java.time.Clock;
@@ -25,12 +27,19 @@ public class ImageService {
     private final ImageRepository images;
     private final ImageStorage storage;
     private final PhotoProcessor processor;
+    private final IssueService issues;
     private final Clock clock;
 
-    ImageService(ImageRepository images, ImageStorage storage, PhotoProcessor processor, Clock clock) {
+    ImageService(
+            ImageRepository images,
+            ImageStorage storage,
+            PhotoProcessor processor,
+            IssueService issues,
+            Clock clock) {
         this.images = images;
         this.storage = storage;
         this.processor = processor;
+        this.issues = issues;
         this.clock = clock;
     }
 
@@ -59,12 +68,36 @@ public class ImageService {
                         Image::getReportId, Collectors.mapping(Image::getId, Collectors.toList())));
     }
 
+    /** The issue's report photos, by report. */
+    public Map<Long, List<ReportPhoto>> byReport(long issueId) {
+        return images.findByIssueIdAndKindOrderById(issueId, ImageKind.REPORT).stream()
+                .collect(Collectors.groupingBy(Image::getReportId, Collectors.mapping(
+                        i -> new ReportPhoto(i.getId(), i.isPubliclyVisible()), Collectors.toList())));
+    }
+
+    /** Approves these report photos of the issue and no others, so an approval can also be taken back. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void approveExactly(long issueId, Set<Long> photoIds) {
+        List<Image> photos = images.findByIssueIdAndKindOrderById(issueId, ImageKind.REPORT);
+        if (!photos.stream().map(Image::getId).collect(Collectors.toSet()).containsAll(photoIds)) {
+            throw new InvalidFieldException("approvedPhotoIds", "A photo does not belong to this issue.");
+        }
+        photos.forEach(photo -> photo.setPubliclyVisible(photoIds.contains(photo.getId())));
+    }
+
+    /** Part of a merge, see ReviewService. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void moveToIssue(long issueId, long targetId) {
+        images.moveToIssue(issueId, targetId);
+    }
+
     /**
-     * Only the uploader for now; department admins and assigned workers follow with their milestones.
+     * For the uploader and the admins of the issue's department. Workers follow in milestone 5.
      * Someone else's photo gives the same answer as a missing one, so ids cannot be probed.
      */
     public byte[] load(long imageId, long userId) {
-        Image image = images.findByIdAndUploadedBy(imageId, userId)
+        Image image = images.findById(imageId)
+                .filter(i -> i.getUploadedBy() == userId || issues.canManage(userId, i.getIssueId()))
                 .orElseThrow(() -> new NotFoundException("Photo not found."));
         return storage.read(image.getStorageKey());
     }
