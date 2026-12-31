@@ -5,9 +5,9 @@ import com.civicfix.identity.domain.UserService;
 import com.civicfix.issue.domain.IssueLifecycleService;
 import com.civicfix.issue.domain.IssueService;
 import com.civicfix.issue.domain.StaffIssue;
-import com.civicfix.media.domain.ImageKind;
 import com.civicfix.media.domain.ImageService;
 import com.civicfix.media.domain.IssuePhoto;
+import com.civicfix.media.domain.RepairLocation;
 import com.civicfix.report.domain.ReportService;
 import com.civicfix.verification.domain.VerificationService;
 import com.civicfix.workforce.data.AssignmentRepository;
@@ -85,17 +85,24 @@ public class TaskService {
         lifecycle.start(issueId, version, userId);
     }
 
-    /** Hands the repair to the reporters to judge. The worker's part ends here. */
-    public void resolve(long userId, long issueId, long version, List<byte[]> photos) {
+    /**
+     * Hands the repair to the reporters to judge. The worker's part ends here.
+     *
+     * @param sentFrom null if the browser gave no location, which is allowed
+     */
+    public void resolve(long userId, long issueId, long version, List<byte[]> photos, SentFrom sentFrom) {
         requireOwnTask(userId, issueId);
         if (photos.isEmpty()) {
             throw new InvalidFieldException("photos", "Add at least one photo of the finished work.");
         }
+        RepairLocation location = sentFrom == null ? null : RepairLocation.of(
+                (int) Math.round(issues.distance(issueId, sentFrom.latitude(), sentFrom.longitude())),
+                (int) Math.ceil(sentFrom.accuracyM()));
         List<String> keys = images.store(photos);
         transaction.executeWithoutResult(tx -> {
             requireOwnTask(userId, issueId);
             int round = lifecycle.resolve(issueId, version, userId);
-            images.attachToRound(keys, issueId, userId, ImageKind.AFTER, round);
+            images.attachRepair(keys, issueId, userId, round, location);
             assigning.endActive(issueId);
         });
     }

@@ -41,6 +41,13 @@ public class Image {
     @Column(updatable = false)
     private Integer resolutionRound;
 
+    /** For after-photos: see {@link RepairLocation}. Null if the location was not shared. */
+    @Column(name = "sent_from_m", updatable = false)
+    private Integer sentFromM;
+
+    @Column(name = "sent_from_accuracy_m", updatable = false)
+    private Integer sentFromAccuracyM;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -63,6 +70,20 @@ public class Image {
         image.kind = kind;
         image.resolutionRound = round;
         return image;
+    }
+
+    static Image ofRepair(
+            Long issueId, Long workerId, int round, String storageKey, RepairLocation location, Instant createdAt) {
+        Image image = ofRound(issueId, workerId, ImageKind.AFTER, round, storageKey, createdAt);
+        if (location != null) {
+            image.sentFromM = location.distanceM();
+            image.sentFromAccuracyM = location.accuracyM();
+        }
+        return image;
+    }
+
+    RepairLocation getRepairLocation() {
+        return sentFromM == null ? null : RepairLocation.of(sentFromM, sentFromAccuracyM);
     }
 
     ImageKind getKind() {
