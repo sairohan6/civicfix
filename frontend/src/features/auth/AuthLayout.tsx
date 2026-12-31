@@ -1,5 +1,6 @@
 import { CircleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router'
 import { Logo } from '../../brand/Logo'
 import { StreetPicture } from '../../brand/StreetPicture'
 import { PageHeader } from '../../components/PageHeader'
@@ -12,17 +13,13 @@ interface Props {
 
 export function AuthLayout({ title, error, children }: Props) {
   return (
-    <div className="min-h-dvh bg-surface lg:grid lg:grid-cols-2">
-      <div className="relative overflow-hidden bg-primary text-on-primary lg:flex lg:min-h-dvh lg:flex-col">
-        <div className="relative z-1 max-w-xl p-5 pb-40 lg:p-12">
-          <Logo inverted />
-          <p className="mt-5 text-heading lg:mt-16 lg:text-title">It’s fixed when you say it’s fixed.</p>
-          <p className="mt-2 hidden max-w-md text-on-primary-muted lg:block">
-            Report a pothole, a broken light or a leak. When the team says it is done, the people who
-            reported it can confirm or dispute the fix.
-          </p>
+    <div className="min-h-dvh bg-surface lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <div className="relative overflow-hidden bg-deep text-on-deep lg:flex lg:min-h-dvh lg:flex-col">
+        <div className="relative z-1 flex items-center justify-between gap-4 p-5 lg:block lg:p-12">
+          <Link to="/" aria-label="CivicFix, start page" className="inline-block rounded-lg"><Logo inverted /></Link>
+          <p className="hidden max-w-lg text-display text-balance lg:mt-14 lg:block lg:font-sign">It’s fixed when you say it’s fixed.</p>
         </div>
-        <StreetPicture className="absolute inset-x-0 bottom-0 h-40 w-full lg:h-3/5" />
+        <StreetPicture className="absolute inset-x-0 bottom-0 hidden h-1/2 w-full lg:block" />
       </div>
       <main className="mx-auto w-full max-w-md px-5 py-8 lg:self-center lg:py-12">
         <PageHeader title={title} />
