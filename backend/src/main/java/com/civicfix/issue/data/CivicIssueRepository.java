@@ -16,22 +16,26 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
 
+    // Native queries name their columns like the getters that read them. With "closure_reason" for
+    // getClosureReason(), Spring Data still finds the value, but only after an exception for every row,
+    // which made the public map five times slower (docs/PERFORMANCE.md).
+
     // PostGIS points are longitude first. The status list matches IssueStatus.OPEN; a test checks it.
     String POINT = "cast(ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326) as geography)";
-    String NEARBY_COLUMNS = "select i.id, i.category_id, c.name as category, i.status, i.created_at, "
-            + "ST_Distance(i.location, " + POINT + ") as distance_m";
+    String NEARBY_COLUMNS = "select i.id, i.category_id as categoryId, c.name as category, i.status, "
+            + "i.created_at as createdAt, ST_Distance(i.location, " + POINT + ") as distanceM";
     String FROM_OPEN = " from civic_issue i join category c on c.id = i.category_id"
             + " where i.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')";
     String NEARBY_CONDITION = FROM_OPEN + " and i.category_id = :categoryId"
             + " and ST_DWithin(i.location, " + POINT + ", c.duplicate_radius_m)";
 
     /** Open issues of the category within that category's own duplicate radius, nearest first. */
-    @Query(nativeQuery = true, value = NEARBY_COLUMNS + NEARBY_CONDITION + " order by distance_m, i.id limit 20")
+    @Query(nativeQuery = true, value = NEARBY_COLUMNS + NEARBY_CONDITION + " order by distanceM, i.id limit 20")
     List<NearbyRow> findOpenNear(long categoryId, double latitude, double longitude);
 
     /** Open issues of every other category within a fixed distance, nearest first. */
     @Query(nativeQuery = true, value = NEARBY_COLUMNS + FROM_OPEN + " and i.category_id <> :categoryId"
-            + " and ST_DWithin(i.location, " + POINT + ", :metres) order by distance_m, i.id limit 5")
+            + " and ST_DWithin(i.location, " + POINT + ", :metres) order by distanceM, i.id limit 5")
     List<NearbyRow> findOpenNearInOtherCategories(long categoryId, double latitude, double longitude, double metres);
 
     /**
@@ -43,9 +47,9 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
 
     /** Newest first. Merged issues are left out: the issue they were merged into stands for them. */
     @Query(nativeQuery = true, value = """
-            select i.id, c.name as category, i.status, i.closure_reason,
+            select i.id, c.name as category, i.status, i.closure_reason as closureReason,
                    ST_Y(cast(i.location as geometry)) as latitude, ST_X(cast(i.location as geometry)) as longitude,
-                   i.created_at, i.resolution_round
+                   i.created_at as createdAt, i.resolution_round as resolutionRound
             from civic_issue i join category c on c.id = i.category_id
             where cast(i.location as geometry) && ST_MakeEnvelope(:west, :south, :east, :north, 4326)
               and i.status in (:statuses)
@@ -113,15 +117,15 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
 
     /** Open issues of any category around another issue, nearest first. */
     @Query(nativeQuery = true, value = """
-            select i.id, i.category_id, c.name as category, i.status, i.created_at,
-                   ST_Distance(i.location, here.location) as distance_m
+            select i.id, i.category_id as categoryId, c.name as category, i.status, i.created_at as createdAt,
+                   ST_Distance(i.location, here.location) as distanceM
             from civic_issue here
             join civic_issue i on i.id <> here.id and ST_DWithin(i.location, here.location, :metres)
             join category c on c.id = i.category_id
             where here.id = :issueId
               and i.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')
               and (:departmentId is null or i.department_id = :departmentId)
-            order by distance_m, i.id
+            order by distanceM, i.id
             limit 20
             """)
     List<NearbyRow> findOpenAround(long issueId, Long departmentId, double metres);
@@ -138,7 +142,7 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
      * told about this deadline yet. Skips rows that someone else holds.
      */
     @Query(nativeQuery = true, value = """
-            select i.id, i.department_id, i.reopen_count
+            select i.id, i.department_id as departmentId, i.reopen_count as reopenCount
             from civic_issue i join category c on c.id = i.category_id
             where i.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')
               and i.due_at <= :now
@@ -169,17 +173,22 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
             + " from civic_issue i where i.id = :issueId")
     double distanceTo(long issueId, double latitude, double longitude);
 
-    @Query(nativeQuery = true, value = """
-            select n.id as new_issue_id, r.id as resolved_issue_id
+    String FAILED_FIX = """
+            select n.id as newIssueId, r.id as resolvedIssueId
             from civic_issue r
             join category c on c.id = r.category_id
             join civic_issue n on n.category_id = r.category_id and n.created_at > r.resolved_at
               and ST_DWithin(n.location, r.location, c.duplicate_radius_m)
             where r.status = 'RESOLVED'
               and n.status in ('REPORTED', 'UNDER_REVIEW', 'ASSIGNED', 'IN_PROGRESS')
-              and (n.id in (:ids) or r.id in (:ids))
-            order by n.id, r.id
-            """)
+              and\s""";
+
+    /**
+     * Two halves instead of "n.id in (…) or r.id in (…)": each half starts from the few given issues and
+     * uses the spatial index for the other side. With the "or", PostgreSQL compared all pairs.
+     */
+    @Query(nativeQuery = true, value = FAILED_FIX + "n.id in (:ids) union " + FAILED_FIX
+            + "r.id in (:ids) order by newIssueId, resolvedIssueId")
     List<FailedFixRow> findFailedFixHints(Collection<Long> ids);
 
     interface FailedFixRow {
