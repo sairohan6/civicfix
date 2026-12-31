@@ -49,4 +49,8 @@ public class StatusHistory {
         this.note = note;
         this.createdAt = createdAt;
     }
+
+    TimelineEntry toEntry() {
+        return new TimelineEntry(fromStatus, toStatus, note, createdAt);
+    }
 }

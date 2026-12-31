@@ -18,7 +18,7 @@ import org.hibernate.type.SqlTypes;
 import org.locationtech.jts.geom.Point;
 
 /**
- * One physical problem. Severity, priority and merge columns exist in the table with defaults and are
+ * One physical problem. Priority and resolution columns exist in the table with defaults and are
  * mapped when their milestones need them. There is no public way to change the status: see
  * {@link IssueLifecycleService}.
  */
@@ -47,6 +47,15 @@ public class CivicIssue {
 
     @Enumerated(EnumType.STRING)
     private ClosureReason closureReason;
+
+    /** 1 is minor, 4 is dangerous. */
+    @JdbcTypeCode(SqlTypes.SMALLINT)
+    @Column(nullable = false)
+    private int severity = 2;
+
+    private Long mergedIntoId;
+
+    private Instant closedAt;
 
     @Column(nullable = false)
     private Instant dueAt;
@@ -82,5 +91,49 @@ public class CivicIssue {
 
     public ClosureReason getClosureReason() {
         return closureReason;
+    }
+
+    Long getDepartmentId() {
+        return departmentId;
+    }
+
+    Point getLocation() {
+        return location;
+    }
+
+    int getSeverity() {
+        return severity;
+    }
+
+    void setSeverity(int severity) {
+        this.severity = severity;
+    }
+
+    Long getMergedIntoId() {
+        return mergedIntoId;
+    }
+
+    Instant getDueAt() {
+        return dueAt;
+    }
+
+    Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    long getVersion() {
+        return version;
+    }
+
+    /** Only {@link IssueLifecycleService} calls this, and it writes the history row. */
+    void setStatus(IssueStatus status) {
+        this.status = status;
+    }
+
+    /** The lifecycle service sets the status that goes with it. */
+    void mergeInto(CivicIssue target, Instant now) {
+        this.closureReason = ClosureReason.MERGED;
+        this.mergedIntoId = target.id;
+        this.closedAt = now;
     }
 }
