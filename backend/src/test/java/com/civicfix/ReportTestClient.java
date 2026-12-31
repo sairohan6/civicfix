@@ -70,7 +70,7 @@ public class ReportTestClient {
     }
 
     public Result get(Long userId, String path) {
-        var request = MockMvcRequestBuilders.get(path);
+        var request = MockMvcRequestBuilders.get(path.replace("#", "{hash}"), path.contains("#") ? new Object[] {"#"} : new Object[0]);
         if (userId != null) {
             request.with(jwt().jwt(j -> j.subject("" + userId)));
         }
@@ -87,6 +87,16 @@ public class ReportTestClient {
                 .with(jwt().jwt(j -> j.subject("" + userId)));
         try {
             var response = mvc.perform(request).andReturn().getResponse();
+            return new Result(response.getStatus(), response.getContentAsString());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public Result put(long userId, String path, String json) {
+        try {
+            var response = mvc.perform(MockMvcRequestBuilders.put(path).contentType("application/json").content(json)
+                    .with(jwt().jwt(j -> j.subject("" + userId)))).andReturn().getResponse();
             return new Result(response.getStatus(), response.getContentAsString());
         } catch (Exception e) {
             throw new IllegalStateException(e);

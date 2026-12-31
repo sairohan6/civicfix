@@ -1,5 +1,6 @@
 package com.civicfix.issue.domain;
 
+import com.civicfix.common.errors.InvalidFieldException;
 import com.civicfix.common.errors.NotFoundException;
 import com.civicfix.common.paging.Sorting;
 import com.civicfix.identity.domain.Admin;
@@ -7,7 +8,9 @@ import com.civicfix.identity.domain.UserService;
 import com.civicfix.issue.data.CategoryRepository;
 import com.civicfix.issue.data.CivicIssueRepository;
 import com.civicfix.issue.data.StatusHistoryRepository;
+import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +20,7 @@ import java.util.stream.Collectors;
 import org.locationtech.jts.geom.Point;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -58,6 +62,20 @@ public class IssueService {
 
     public List<Category> categories() {
         return categories.findAll(Sort.by("name"));
+    }
+
+    /** @param id null for a new category. The caller has checked who may do this. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Category saveCategory(Long id, CategoryRules rules) {
+        categories.findByNameIgnoreCase(rules.name()).filter(other -> !other.getId().equals(id)).ifPresent(other -> {
+            throw new InvalidFieldException("name", "This name is already used.");
+        });
+        if (id == null) {
+            return categories.saveAndFlush(new Category(rules));
+        }
+        Category category = categories.findById(id).orElseThrow(() -> new NotFoundException("Category not found."));
+        category.change(rules);
+        return categories.saveAndFlush(category);
     }
 
     public boolean categoryExists(long id) {
@@ -111,12 +129,35 @@ public class IssueService {
     }
 
     /** Highest priority first by default. A department admin only ever gets their own department. */
-    public Page<StaffIssue> queue(Admin admin, Set<IssueStatus> statuses, Long departmentId, Pageable pageable) {
+    public Page<StaffIssue> queue(Admin admin, QueueFilter filter, Pageable pageable) {
+        Long departmentId = filter.departmentId();
         if (departmentId != null && !admin.manages(departmentId)) {
             throw new AccessDeniedException("Another department's queue");
         }
         Long department = departmentId != null ? departmentId : admin.departmentId();
-        return issues.findQueue(statuses, department, Sorting.allowOnly(pageable, Set.of("priorityScore", "dueAt", "createdAt")))
+        // Only the conditions that are asked for, so that PostgreSQL can plan each combination on its own.
+        Specification<CivicIssue> wanted = (issue, query, cb) -> {
+            List<Predicate> all = new ArrayList<>();
+            all.add(issue.get("status").in(filter.statuses()));
+            if (department != null) {
+                all.add(cb.equal(issue.get("departmentId"), department));
+            }
+            if (filter.categoryId() != null) {
+                all.add(cb.equal(issue.get("category").get("id"), filter.categoryId()));
+            }
+            if (filter.severity() != null) {
+                all.add(cb.equal(issue.get("severity"), filter.severity()));
+            }
+            if (filter.onlyOverdue()) {
+                all.add(issue.get("status").in(IssueStatus.OPEN));
+                all.add(cb.lessThan(issue.get("dueAt"), clock.instant()));
+            }
+            if (filter.issueIds() != null) {
+                all.add(issue.get("id").in(filter.issueIds()));
+            }
+            return cb.and(all.toArray(Predicate[]::new));
+        };
+        return issues.findAll(wanted, Sorting.allowOnly(pageable, Set.of("priorityScore", "dueAt", "createdAt")))
                 .map(this::toStaffIssue);
     }
 
@@ -144,6 +185,20 @@ public class IssueService {
         return history.findByIssueIdOrderByCreatedAtAscIdAsc(issueId).stream().map(StatusHistory::toEntry).toList();
     }
 
+    /** What anyone may know about one issue, or nothing if it is not public. */
+    @Transactional(readOnly = true)
+    public Optional<MapIssue> publicIssue(long id) {
+        return issues.findById(id).filter(CivicIssue::isPublic).map(i -> new MapIssue(
+                i.getId(), i.getCategory().getName(), i.getStatus(), i.getClosureReason(), i.getLocation().getY(),
+                i.getLocation().getX(), i.getCreatedAt(), i.getResolutionRound()));
+    }
+
+    /** Steps where the status changed. Without notes. */
+    public List<PublicStep> publicSteps(long issueId) {
+        return timeline(issueId).stream().filter(e -> e.from() != e.to())
+                .map(e -> new PublicStep(e.to(), e.at())).toList();
+    }
+
     /** For a worker's tasks. The caller has checked whose they are. */
     @Transactional(readOnly = true)
     public List<StaffIssue> forStaff(Collection<Long> ids) {
@@ -154,11 +209,8 @@ public class IssueService {
         return issues.findById(issueId).filter(i -> i.getStatus() == IssueStatus.RESOLVED).map(CivicIssue::toAwaiting);
     }
 
-    /** Rejected issues may be spam or abuse, and a merged one is represented by its target. */
     public boolean isPublic(long issueId) {
-        return issues.findById(issueId)
-                .filter(i -> i.getStatus() != IssueStatus.REJECTED && i.getClosureReason() != ClosureReason.MERGED)
-                .isPresent();
+        return issues.findById(issueId).filter(CivicIssue::isPublic).isPresent();
     }
 
     /**

@@ -24,6 +24,7 @@ class IssueActionTest {
             IssueAction.REVIEW, Set.of(REPORTED, UNDER_REVIEW, REJECTED),
             IssueAction.REJECT, Set.of(UNDER_REVIEW),
             IssueAction.ASSIGN, Set.of(UNDER_REVIEW, ASSIGNED, IN_PROGRESS),
+            IssueAction.TRANSFER, Set.of(REPORTED, UNDER_REVIEW, ASSIGNED, IN_PROGRESS),
             IssueAction.MERGE, Set.of(REPORTED, UNDER_REVIEW, ASSIGNED, IN_PROGRESS),
             IssueAction.START, Set.of(ASSIGNED),
             IssueAction.RESOLVE, Set.of(IN_PROGRESS),
@@ -44,6 +45,7 @@ class IssueActionTest {
         assertThat(IssueAction.REVIEW.to()).isEqualTo(UNDER_REVIEW);
         assertThat(IssueAction.REJECT.to()).isEqualTo(REJECTED);
         assertThat(IssueAction.ASSIGN.to()).isEqualTo(ASSIGNED);
+        assertThat(IssueAction.TRANSFER.to()).isEqualTo(UNDER_REVIEW);
         assertThat(IssueAction.MERGE.to()).isEqualTo(IssueStatus.CLOSED);
         assertThat(IssueAction.START.to()).isEqualTo(IN_PROGRESS);
         assertThat(IssueAction.RESOLVE.to()).isEqualTo(RESOLVED);

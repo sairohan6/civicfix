@@ -7,6 +7,7 @@ import com.civicfix.issue.domain.IssueEscalated;
 import com.civicfix.issue.domain.IssueMoved;
 import com.civicfix.issue.domain.IssueService;
 import com.civicfix.issue.domain.IssueStatus;
+import com.civicfix.issue.domain.IssueTransferred;
 import com.civicfix.report.domain.ReportService;
 import com.civicfix.workforce.domain.TaskChanged;
 import java.util.Collection;
@@ -67,6 +68,15 @@ class IssueNotifier {
         if (update != null) {
             tell(reports.reporterIds(event.issueId()), event, NotificationType.REPORT_UPDATE, update);
         }
+    }
+
+    /** The old department knows, because it moved the issue. Reporters see it in their timeline. */
+    @EventListener
+    void on(IssueTransferred event) {
+        List<Long> admins = users.adminIds(event.departmentId()).stream()
+                .filter(id -> id != event.actorId()).toList();
+        notifications.send(admins, event.issueId(), NotificationType.ISSUE_ALERT,
+                name(event.issueId()) + " was moved to your department.");
     }
 
     @EventListener

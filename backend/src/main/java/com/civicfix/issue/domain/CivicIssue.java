@@ -119,8 +119,17 @@ public class CivicIssue {
         return departmentId;
     }
 
+    void moveToDepartment(long departmentId) {
+        this.departmentId = departmentId;
+    }
+
     Point getLocation() {
         return location;
+    }
+
+    /** Rejected issues may be spam or abuse, and a merged one is represented by its target. */
+    boolean isPublic() {
+        return status != IssueStatus.REJECTED && closureReason != ClosureReason.MERGED;
     }
 
     /** Null once the work is finished, because then there is nothing left to put in order. */

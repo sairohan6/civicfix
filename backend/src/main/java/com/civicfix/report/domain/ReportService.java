@@ -2,6 +2,7 @@ package com.civicfix.report.domain;
 
 import com.civicfix.common.errors.ConflictException;
 import com.civicfix.common.errors.InvalidFieldException;
+import com.civicfix.common.errors.NotFoundException;
 import com.civicfix.common.errors.TooManyRequestsException;
 import com.civicfix.common.paging.Sorting;
 import com.civicfix.issue.domain.IssueService;
@@ -12,6 +13,7 @@ import com.civicfix.report.data.ReportRepository;
 import com.civicfix.report.data.ReportRepository.ReporterCount;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ReportService implements ReporterCounts {
+
+    private static final int MAX_SEARCH_RESULTS = 2000;
 
     private final ReportRepository reports;
     private final ReportWriter writer;
@@ -83,6 +87,32 @@ public class ReportService implements ReporterCounts {
         Map<Long, List<Long>> photos = images.idsByReport(page.stream().map(Report::getId).toList());
         return page.map(r -> new MyReport(
                 r, summaries.get(r.getIssueId()), photos.getOrDefault(r.getId(), List.of())));
+    }
+
+    /** One person's own reports of an issue. Merging can leave them with more than one. */
+    public List<MyReport> mine(long reporterId, long issueId) {
+        List<Report> own = reports.findByIssueIdAndReporterIdOrderById(issueId, reporterId);
+        if (own.isEmpty()) {
+            throw new NotFoundException("Issue not found.");
+        }
+        IssueSummary issue = issues.summaries(List.of(issueId)).get(issueId);
+        Map<Long, List<Long>> photos = images.idsByReport(own.stream().map(Report::getId).toList());
+        return own.stream().map(r -> new MyReport(r, issue, photos.getOrDefault(r.getId(), List.of()))).toList();
+    }
+
+    /** Issues whose reports contain all of these words. */
+    public List<Long> issueIdsWithWords(String text) {
+        String words = Arrays.stream(text.split("[^\\p{L}\\p{M}\\p{N}]+")).filter(w -> !w.isEmpty())
+                .collect(Collectors.joining(" & "));
+        if (words.isEmpty()) {
+            return List.of();
+        }
+        List<Long> found = reports.findIssueIdsWithWords(words + ":*", MAX_SEARCH_RESULTS + 1);
+        if (found.size() > MAX_SEARCH_RESULTS) {
+            // Better than quietly leaving some out.
+            throw new InvalidFieldException("q", "Too many reports match. Add another word.");
+        }
+        return found;
     }
 
     /** Different people, by issue. */

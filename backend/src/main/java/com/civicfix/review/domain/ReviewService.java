@@ -10,6 +10,7 @@ import com.civicfix.issue.domain.IssueLifecycleService;
 import com.civicfix.issue.domain.IssueService;
 import com.civicfix.issue.domain.IssueStatus;
 import com.civicfix.issue.domain.OpenIssue;
+import com.civicfix.issue.domain.QueueFilter;
 import com.civicfix.issue.domain.StaffIssue;
 import com.civicfix.issue.domain.TimelineEntry;
 import com.civicfix.media.domain.ImageService;
@@ -70,8 +71,8 @@ public class ReviewService {
     }
 
     @Transactional(readOnly = true)
-    public Page<QueueItem> queue(long adminId, Set<IssueStatus> statuses, Long departmentId, Pageable pageable) {
-        Page<StaffIssue> page = issues.queue(users.requireAdmin(adminId), statuses, departmentId, pageable);
+    public Page<QueueItem> queue(long adminId, QueueFilter filter, Pageable pageable) {
+        Page<StaffIssue> page = issues.queue(users.requireAdmin(adminId), filter, pageable);
         List<Long> ids = page.stream().map(StaffIssue::id).toList();
         Map<Long, Long> reporters = reports.countReporters(ids);
         Map<Long, String> workers = assignments.workerNames(ids);
@@ -81,6 +82,13 @@ public class ReviewService {
                 page.stream().collect(Collectors.toMap(StaffIssue::id, StaffIssue::resolutionRound)));
         return page.map(i -> new QueueItem(i, reporters.getOrDefault(i.id(), 0L), workers.get(i.id()),
                 fixedBefore(hints, i.id()), cameAfter(hints, i.id()), levels.get(i.id()), locations.get(i.id())));
+    }
+
+    /** An issue number, with or without "#", or words from its reports. */
+    public List<Long> search(long adminId, String text) {
+        users.requireAdmin(adminId);
+        String number = text.strip().replaceFirst("^#", "");
+        return number.matches("\\d{1,18}") ? List.of(Long.parseLong(number)) : reports.issueIdsWithWords(text);
     }
 
     @Transactional(readOnly = true)
@@ -102,7 +110,7 @@ public class ReviewService {
                 issues.timeline(issueId),
                 actions.contains(IssueAction.MERGE) ? mergeTargets(admin, issueId) : List.of(),
                 actions.contains(IssueAction.ASSIGN)
-                        ? staff.availableWorkers(issue.departmentId()).stream()
+                        ? staff.enabledWorkers(issue.departmentId()).stream()
                                 .map(w -> new WorkerOption(w.id(), w.fullName(), w.activeTasks())).toList()
                         : List.of(),
                 images.afterPhotos(issueId, issue.resolutionRound()),
@@ -147,6 +155,14 @@ public class ReviewService {
     @Transactional
     public void reject(long adminId, long issueId, long version, String reason) {
         lifecycle.reject(users.requireAdmin(adminId), issueId, version, reason);
+    }
+
+    @Transactional
+    public void transfer(long adminId, long issueId, long version, long departmentId, String reason) {
+        Admin admin = users.requireAdmin(adminId);
+        String to = staff.departmentName(departmentId);
+        lifecycle.transfer(admin, issueId, version, departmentId, "Moved to " + to + ": " + reason);
+        assignments.withdraw(issueId);
     }
 
     /** Nothing is deleted: the reports and their photos move to the target. */

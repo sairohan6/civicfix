@@ -10,11 +10,14 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
-public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
+public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long>, JpaSpecificationExecutor<CivicIssue> {
 
     // Native queries name their columns like the getters that read them. With "closure_reason" for
     // getClosureReason(), Spring Data still finds the value, but only after an exception for every row,
@@ -109,11 +112,10 @@ public interface CivicIssueRepository extends JpaRepository<CivicIssue, Long> {
     @Query("select i from CivicIssue i where i.id = :id")
     Optional<CivicIssue> findForUpdate(long id);
 
-    @Query("""
-            select i from CivicIssue i join fetch i.category
-            where i.status in :statuses and (:departmentId is null or i.departmentId = :departmentId)
-            """)
-    Page<CivicIssue> findQueue(Collection<IssueStatus> statuses, Long departmentId, Pageable pageable);
+    /** Loads the category with each issue instead of one by one afterwards. */
+    @Override
+    @EntityGraph(attributePaths = "category")
+    Page<CivicIssue> findAll(Specification<CivicIssue> wanted, Pageable pageable);
 
     /** Open issues of any category around another issue, nearest first. */
     @Query(nativeQuery = true, value = """

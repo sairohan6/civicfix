@@ -86,6 +86,20 @@ public class IssueLifecycleService {
         return issue.getDepartmentId();
     }
 
+    /** Hands the issue to another department. The caller ends its task. The deadline stays. */
+    public void transfer(Admin admin, long issueId, long version, long departmentId, String note) {
+        CivicIssue issue = begin(admin, issueId, version, IssueAction.TRANSFER);
+        if (issue.getDepartmentId() == departmentId) {
+            throw new InvalidFieldException("departmentId", "The issue already belongs to this department.");
+        }
+        issue.moveToDepartment(departmentId);
+        IssueStatus from = issue.getStatus();
+        issue.setStatus(IssueAction.TRANSFER.to());
+        history.save(new StatusHistory(issueId, from, issue.getStatus(), admin.id(), note, clock.instant()));
+        events.publishEvent(new IssueTransferred(issueId, departmentId, admin.id()));
+        events.publishEvent(new IssueChanged(issueId));
+    }
+
     /** Closes the issue in favour of the target. The caller moves its reports, photos and task. */
     public void merge(Admin admin, long issueId, long version, long targetId) {
         if (issueId == targetId) {
