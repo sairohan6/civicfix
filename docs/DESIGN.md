@@ -1,6 +1,6 @@
 # CivicFix: Design
 
-Status: proposed, v1. This document decides scope and architecture. If code and this document disagree, fix one of them in the same commit.
+Status: version 1, built. It runs locally; nobody operates it as a service. This document decides scope and architecture. If code and this document disagree, fix one of them in the same commit.
 
 ## 1. Project analysis
 
@@ -12,7 +12,7 @@ The original spec is strong on modules but has four gaps that affect the design:
 |---|---|
 | Status, assignment and priority sit on the *complaint*, but duplicates share an underlying *issue*. Ten reports of one pothole would have ten statuses. | Status, priority and assignment live on `civic_issue`. A `report` is one citizen's immutable account of it. |
 | "Citizen verified" does not say which citizen when an issue has many reporters, or what happens if nobody replies. | Rules in section 9. |
-| No operator is named, and no municipal integration exists. | First deployment is a campus or gated community (section 2). |
+| No operator is named, and no municipal integration exists. | CivicFix is a complete project to run on your own computer, with optional demo data. It is not deployed (section 2). |
 | Priority counts both "affected citizens" and "duplicate reports", which are almost the same number. | One signal: distinct reporters. |
 
 ## 2. Problem validation and existing solutions
@@ -24,7 +24,7 @@ The original spec is strong on modules but has four gaps that affect the design:
 
 **What this means:** do not claim that CivicFix invented any single feature, and do not pitch it as a replacement for a municipal app.
 
-**First deployment:** a college campus or gated community. It has a real maintenance team, a small area, and an administrator who can say yes. The data model works unchanged for a ward later.
+**Where it runs:** on your own computer, with Docker. There is no hosted version and there are no real users. If someone wants to operate it, a college campus or gated community is a good first place: it has a real maintenance team, a small area, and an administrator who can say yes.
 
 ## 3. Proposed solution and differentiators
 
@@ -47,7 +47,11 @@ Headline metric: **verified resolution rate** = issues closed as `CITIZEN_VERIFI
 - F7 Every status change is recorded and shown as a timeline.
 - F8 In-app notifications; overdue issues escalate automatically.
 - F9 Public map without personal data.
-- F10 Admin dashboard: open, overdue, verified resolution rate, median resolution time, counts by category and department.
+- F10 Admin dashboard: open, overdue, verified resolution rate, median resolution time, rejected issues, the last twelve weeks, counts by category and department.
+- F11 Super admins add and edit departments and categories, and enable or disable accounts.
+- F12 Admins move an issue to another department with a reason. They search and filter their queue.
+- F13 People change their name and password. A new password signs out their other sessions.
+- F14 Demo data for local use, off by default: invented issues in every status and an account for each role.
 
 ### Non-functional
 
@@ -56,7 +60,7 @@ Headline metric: **verified resolution rate** = issues closed as `CITIZEN_VERIFI
 | Latency | p95 under 300 ms for nearby search with 100,000 seeded issues, measured on a stated machine. The public map, the admin queue and the dashboard use the same limit. Measured: see `PERFORMANCE.md` |
 | Correctness | No lost transitions or double assignment under concurrent requests, proven by tests |
 | Privacy | Public endpoints never return reporter identity; image metadata is stripped |
-| Recovery | Nightly database backup, with one restore actually rehearsed |
+| Recovery | One command backs up database and photos, another restores them; a restore was actually tested |
 | Usability | Reporting works on a 360 px wide phone |
 
 These are targets, not results; only latency has been measured so far. Put numbers on a resume only after measuring them.
@@ -73,12 +77,14 @@ These are targets, not results; only latency has been measured so far. Put numbe
 | Move an issue to another department | no | no | own department | all |
 | Manage workers | no | no | own department | all |
 | Manage departments, categories, admins | no | no | no | yes |
+| Enable or disable accounts | no | no | no | yes, except super admins |
+| Change own name and password | yes | yes | yes | yes |
 
 Self-registration always creates a citizen. Other roles are granted by an admin. "Own department" is checked in the service layer against the database; a role check alone is not enough.
 
 **First super admin.** That person registers like any citizen, so only they know the password. Whoever runs the server puts the account's email in `FIRST_ADMIN_EMAIL` and restarts. This works only while no super admin exists, and creates no account. The alternative, a seeded account with a default password, is a common way to get broken into.
 
-Super admins appoint department admins and workers; department admins appoint workers of their own department. People are named by email, so admins cannot browse citizens. Nobody can create or change a super admin through the app.
+Super admins appoint department admins and workers; department admins appoint workers of their own department. People are named by email, so admins cannot browse citizens. Super admins also see disabled accounts, because otherwise nobody could find them to enable them again. Nobody can create, change or disable a super admin through the app.
 
 ## 6. Architecture
 
@@ -135,9 +141,10 @@ com.civicfix
   review/        admin queue, issue details, merge; sits above the modules it combines
   media/         validation, metadata stripping, storage
   verification/  confirming or disputing a repair, automatic closing
-  publicmap/     the public map with approved photos
+  publicmap/     the public map and issue page, with approved photos
   notification/  in-app messages; listens to events of the modules above
   analytics/     read-only queries
+  demo/          optional demo data for an empty database
 ```
 
 Each feature contains `api` (controllers, DTOs), `domain` (entities, rules) and `data` (repositories). A module calls another module's service, never its repository.
@@ -157,6 +164,8 @@ src/
 
 - Access token: JWT, 15 minutes, kept in memory by the frontend.
 - Refresh token: random value in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie; only its hash is stored. It rotates on each use, and reuse of an old one revokes that user's sessions.
+- Ending sessions at once: the access token carries the account's `session_version`, and every request compares it with the database. Disabling an account or changing the password raises the number, so older tokens stop working immediately and not after 15 minutes. The price is one lookup by primary key per signed-in request.
+- Failed logins: counted in the database per account and address and per address, so all copies of the server share them. An attempt is counted before the password is checked, so many guesses at the same moment cannot slip past. Only hashes of the email and address are stored.
 - Passwords: BCrypt through Spring's `DelegatingPasswordEncoder`.
 
 ### Submission sequence
@@ -205,7 +214,7 @@ erDiagram
 
 An issue is a physical problem; a report is one person's account of it. A new problem creates one issue and one report. Joining adds a report to an existing issue. Merging moves reports to the surviving issue and points the other one at it through `merged_into_id`.
 
-This is the starting point for migration `V1`:
+The tables after all migrations, without the columns that hold only details (`backend/src/main/resources/db/migration` is exact):
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS postgis;
@@ -222,8 +231,8 @@ CREATE TABLE app_user (
   full_name      text NOT NULL,
   role           text NOT NULL CHECK (role IN ('CITIZEN','WORKER','DEPT_ADMIN','SUPER_ADMIN')),
   department_id  bigint REFERENCES department(id),
-  available      boolean NOT NULL DEFAULT true,
   enabled        boolean NOT NULL DEFAULT true,
+  session_version int NOT NULL DEFAULT 0,
   created_at     timestamptz NOT NULL DEFAULT now(),
   CHECK ((role IN ('WORKER','DEPT_ADMIN')) = (department_id IS NOT NULL))
 );
@@ -237,6 +246,12 @@ CREATE TABLE refresh_token (
   revoked_at  timestamptz
 );
 CREATE INDEX ix_refresh_user ON refresh_token (user_id);
+
+CREATE TABLE login_attempt (
+  key       text PRIMARY KEY,
+  failures  int NOT NULL,
+  ends_at   timestamptz NOT NULL
+);
 
 CREATE TABLE category (
   id                  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -287,6 +302,7 @@ CREATE TABLE report (
   UNIQUE (reporter_id, idempotency_key)
 );
 CREATE INDEX ix_report_issue ON report (issue_id);
+CREATE INDEX ix_report_words ON report USING gin (to_tsvector('simple', description));
 
 CREATE TABLE assignment (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -367,22 +383,25 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 |---|---|---|
 | POST /auth/register, /auth/login | public | Create citizen; start session |
 | POST /auth/refresh, /auth/logout | cookie | Rotate or revoke session |
+| POST /account/name, /account/password | signed in | Change own name; change own password (needs the current one, ends all other sessions) |
 | GET /categories | public | List categories |
 | GET /issues/nearby?lat&lng&categoryId | signed in | `sameCategory`: duplicate candidates. `otherCategories`: a hint, within 15 m |
 | POST /reports | signed in | Multipart. Optional `joinIssueId`, or `seenIssueIds` for nearby issues that are different; needs `Idempotency-Key`. 409 with `candidates` if an unseen issue is nearby |
-| GET /reports/mine | signed in | Own reports with issue status |
+| GET /reports/mine, /reports/mine/{issueId} | signed in | Own reports with issue status; own reports of one issue |
 | GET /images/{id} | uploader, issue's admins, its current worker; after-photos also its reporters | One private photo |
 | GET /public/photos/{id} | public | One approved photo of an issue that is on the public map |
 | GET /public/issues?bbox&category&status | public | Map data: no identities or descriptions, only approved photos, and points rounded to about 11 m. Rejected and merged issues are hidden. Above 500 issues it returns the newest 20 and counts for a grid of 6 by 5 cells, so that nothing is left out silently |
+| GET /public/issues/{id} | public | One issue: the same data and the dates of its steps, without notes |
+| GET /public/totals | public | Open, awaiting, verified and unverified counts, for the start page |
 | GET /issues/{id} | issue's admins | Details, without reporter names, and the actions its status allows |
 | GET /issues/{id}/timeline | its reporters and admins | Status history, without saying who acted |
-| GET /issues?status&departmentId | admin | Work queue, highest priority first, with the reasons for each score |
+| GET /issues?status&departmentId&categoryId&severity&overdue&q | admin | Work queue, highest priority first, with the reasons for each score. `q` is an issue number or words from its reports |
 | POST /issues/{id}/review | dept admin | Accept, set severity, approve photos |
 | POST /issues/{id}/photos | dept admin | Approve report photos and after-photos, in any status |
 | POST /issues/{id}/reject | dept admin | Reason required |
 | POST /issues/{id}/merge | dept admin | Body: `targetIssueId` |
 | POST /issues/{id}/assign | dept admin | Body: `workerId`; also reassigns |
-| POST /issues/{id}/transfer | dept admin | Body: `departmentId`. **Not built yet** |
+| POST /issues/{id}/transfer | dept admin | Body: `departmentId`, `reason`. Ends the active assignment and goes back to review. Category and deadline stay |
 | GET /worker/tasks, /worker/tasks/{id} | worker | Own active assignments |
 | POST /issues/{id}/start | assigned worker | Begin work |
 | POST /issues/{id}/resolve | assigned worker | After-photo required. Optional `latitude`, `longitude`, `accuracyM` |
@@ -391,10 +410,12 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | POST /notifications/{id}/read, POST /notifications/read-all | signed in | Mark own notifications as read |
 | GET /analytics/summary | admin | Dashboard numbers: own department, or all for a super admin. The rate and the median are null below 10 closed (or verified) issues |
 | GET /admin/users, POST /admin/users/role | admin | Staff list; give or remove a role by email |
+| POST /admin/users/enabled | super admin | Enable or disable an account by email |
 | GET /admin/departments | admin | List departments |
-| Changing /admin/departments and /admin/categories | super admin | **Not built yet** |
+| POST /admin/departments, PUT /admin/departments/{id} | super admin | Add or rename. Nothing is deleted, because issues use it |
+| GET, POST /admin/categories, PUT /admin/categories/{id} | super admin | All settings of a category. Existing issues keep their department and deadline |
 
-Review, reject, merge and assign also send the `version` the admin was looking at, and answer 409 if the issue has changed since.
+Review, reject, merge, assign and transfer also send the `version` the admin was looking at, and answer 409 if the issue has changed since.
 
 Actions are named endpoints rather than `PATCH status`, so each has its own permission check and required fields.
 
@@ -407,7 +428,9 @@ stateDiagram-v2
   UNDER_REVIEW --> ASSIGNED: worker assigned
   UNDER_REVIEW --> REJECTED: reason given
   ASSIGNED --> IN_PROGRESS: worker starts
+  REPORTED --> UNDER_REVIEW: transferred
   ASSIGNED --> UNDER_REVIEW: transferred
+  IN_PROGRESS --> UNDER_REVIEW: transferred
   IN_PROGRESS --> ASSIGNED: given to another worker
   IN_PROGRESS --> RESOLVED: after photo
   RESOLVED --> CLOSED: confirmed or window ends
@@ -426,6 +449,7 @@ stateDiagram-v2
 - **Nearby and joining:** an issue is suggested, and can be joined, while it is `REPORTED`, `UNDER_REVIEW`, `ASSIGNED` or `IN_PROGRESS`, within its category's radius, and once per person. Reporters vote on the fix, so the server checks this again when someone joins.
 - **Other categories:** people file one problem under different categories. Open issues of other categories within 15 m are shown separately and never block sending. To join one, the citizen switches to its category.
 - **Merge:** allowed before `RESOLVED`, for both issues, and also across categories. The surviving issue keeps its own category and department. The admin must be allowed to manage both issues, so merging across departments needs a super admin. The absorbed issue becomes `CLOSED` with reason `MERGED`, and its active assignment ends. Photos and votes of earlier repairs stay with the absorbed issue. This is the one direct path to `CLOSED` not shown above.
+- **Transfer:** allowed before `RESOLVED`. The new department starts at `UNDER_REVIEW`, the reason goes into the history, the worker loses the task, and the new admins are notified. The deadline stays, because the citizen has been waiting since the start.
 - **Recurrence:** a closed issue never reopens. A new report at the same place creates a new issue, which is what makes recurring problems visible.
 - **Overdue:** past `due_at`, escalate to the department admin; at twice the SLA, to the super admin. A job checks every minute. Only open work counts, not the time an issue waits for its reporters. Each deadline is escalated once per level, and a reopened issue has a new deadline.
 - **Department without an admin:** its new reports, disputes and overdue issues go to the super admins instead.
@@ -443,7 +467,7 @@ The logarithm means the tenth reporter adds less than the second, which limits b
 
 *Example:* severity 3, safety 0.8, 5 reporters, halfway to its SLA gives 23.3 + 20.0 + 10.7 + 10.0 = **64.1**.
 
-These weights are starting guesses. To calibrate, ask the pilot's admins to rank about 30 real issues by hand, compare their order with the score's using Spearman correlation, then adjust the weights and keep some issues aside to check the result. Scores are recalculated on change and hourly, because age moves on its own.
+These weights are starting guesses. To calibrate them in real use, ask admins to rank about 30 real issues by hand, compare their order with the score's using Spearman correlation, then adjust the weights and keep some issues aside to check the result. Scores are recalculated on change and hourly, because age moves on its own.
 
 Only open issues have a score; it is 0 otherwise. Age counts from when the current deadline was set, so it starts again after a reopening. A new score does not change the issue's `version`, so it never makes an admin's open screen outdated.
 
@@ -453,7 +477,7 @@ Only open issues have a score; it is 0 otherwise. Age counts from when the curre
 |---|---|
 | Reporters | Review, start of work, repair to check, reopening, rejection, merge, closing |
 | Worker | A new task, or a task that was taken away |
-| Department admins | New report, disputed repair, overdue issue |
+| Department admins | New report, issue moved to them, disputed repair, overdue issue |
 | Super admins | Twice the SLA; every reopening from the second on |
 
 They are saved in the same transaction as the change. Nobody is told about their own action, and messages contain no names, descriptions or places. The app asks for the unread count every 30 seconds while its tab is visible.
@@ -473,7 +497,7 @@ They are saved in the same transaction as the change. Nobody is told about their
 | Scheduled jobs run twice with two instances | Claim rows with `FOR UPDATE SKIP LOCKED`. A unique key lets only one run record an escalation, and only that run notifies. |
 | Spam reports | Limit submissions per user and logins per IP and account; show rejection rate to admins. |
 
-The category lock serialises new submissions in one category. That is fine for a pilot. If it shows up in measurements, lock geographic cells instead.
+The category lock serialises new submissions in one category. That is fine at this size. If it shows up in measurements, lock geographic cells instead.
 
 ## 11. Milestones
 
@@ -482,13 +506,11 @@ Eight milestones, worked through in order. Each one ships a usable slice **with 
 1. **Scaffold, Docker Compose, V1 migration, CI, authentication.** Done when: register and log in from the UI; CI is green.
 2. **Report submission with a pin picker, images, My Reports.** Done when: a phone can submit a photo report, also when GPS is blocked.
 3. **Issue map, nearby search, join, idempotency, locking.** Done when: the concurrent-submission test passes.
-4. **Review, reject, merge, assign.** Done when: an admin can process a queue. **Built**, except moving an issue to another department and editing departments and categories.
+4. **Review, reject, merge, assign.** Done when: an admin can process a queue. **Built.**
 5. **Worker flow, resolve, verification, reopening.** Done when: full lifecycle works end to end. **Built.**
 6. **Priority, SLA, escalation, notifications.** Done when: an overdue issue escalates with no human action. **Built.**
 7. **Dashboard, public map, load test.** Done when: Section 4 targets are measured and written down. **Built;** results in `PERFORMANCE.md`.
-8. **Deploy, backup and restore, pilot.** Done when: ten real people have used it.
-
-If scope has to shrink, cut in this order: dashboard charts, transfer, priority breakdown UI. Never cut verification or the concurrency tests; they are the point of the project.
+8. **Finish.** Remaining admin features, redesigned frontend, one million issues, browser tests, backup and restore, one command to start. Done when: a clean clone starts with `docker compose up`.
 
 ## 12. MVP and later
 
@@ -500,16 +522,15 @@ If scope has to shrink, cut in this order: dashboard charts, transfer, priority 
 |---|---|
 | Text similarity ranking (`pg_trgm`) | Nearby lists are too long to scan |
 | Hotspot clustering (`ST_ClusterDBSCAN`) | There are a few hundred real issues |
-| Email notifications | Pilot users miss in-app ones |
-| Photo classification | There are enough labelled pilot photos to beat asking the user |
+| Email notifications and password reset | Someone operates it and has a mail server |
+| Photo classification | There are enough labelled photos to beat asking the user |
 | Redis, WebSockets | See section 6 |
 | Predicting recurrence | There is at least a year of data |
 | Municipal integration | An authority agrees; look at the Open311 standard first |
 
 ## 13. Open questions
 
-1. Where is the pilot, and who will act as administrator?
-2. Is the 7-day verification window right for that place?
-3. Should workers be allowed to decline an assignment?
+Only somebody who operates CivicFix can answer these. They block nothing.
 
-The first one blocks the pilot in milestone 8. The others do not block anything.
+1. Is the 7-day verification window right for the place?
+2. Should workers be allowed to decline an assignment?
