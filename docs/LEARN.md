@@ -301,10 +301,79 @@ The browser asks "how many unread?" every 30 seconds. This is called **polling**
 
 **Example.** 150 m away with an accuracy of 10 m: at least 140 m, so there is a warning. 150 m away with an accuracy of 60 m: it could be 90 m, so there is none.
 
-**Read.** `backend/src/main/java/com/civicfix/media/domain/RepairLocation.java` and `frontend/src/features/worker/place.ts`.
+**Read.** `backend/src/main/java/com/civicfix/media/domain/RepairLocation.java` and `frontend/src/components/currentPlace.ts`.
 
 **Interview questions**
 
 1. *Why only a warning?* Location can be missing, wrong or faked. Refusing honest work would be worse than showing a hint. The real check is the vote of the reporters.
 2. *Why do you subtract the accuracy?* The phone says "I am here, give or take 60 m". We warn only if the worker was too far away even in the best case.
 3. *Why store the distance and not the place?* The distance is all we need. A list of where workers have been would be private data that could leak.
+
+## 18. Honest numbers on the dashboard
+
+**Problem.** A dashboard can lie without a single wrong number. "100% verified" sounds great, but not if only one issue was closed. And if nobody answered whether a repair is good, that is not a success.
+
+**Our solution.** Four rules:
+
+- "Closed, not verified" has its own count and lowers the rate: rate = verified / (verified + not verified).
+- Fewer than 10 closed issues: the server sends no rate, and the page says "Not enough data yet".
+- We show the **median** repair time (the middle one), not the average.
+- The department comes from the admin's account, never from the request, so nobody can ask for another one.
+
+**Example.** Five repairs take 1, 2, 2, 3 and 92 days. The average is 20 days, which describes none of them. The median is 2 days.
+
+**Read.** `backend/src/main/java/com/civicfix/analytics/domain/AnalyticsService.java` and `backend/src/main/java/com/civicfix/analytics/data/AnalyticsQueries.java`.
+
+**Interview questions**
+
+1. *Why count in SQL and not in Java?* Java would first have to load 100,000 issues. The database reads them where they are and sends back a few rows.
+2. *Why does the summary use `REPEATABLE_READ`?* It runs several queries. If an issue closes between two of them, the numbers would not fit together. With this setting they all see the same moment.
+3. *Why 10?* It is a judgement, not a law. With 10, one more issue moves the rate by at most about 10 points. With 3 it could move by 25. It is one constant, and the page shows it.
+
+## 19. A map with thousands of problems
+
+**Problem.** The browser gets slow with thousands of pins. Before, the map showed the newest 500 and hid the rest, so a street full of old problems looked fine.
+
+**Our solution.** Up to 500 issues, every one gets a pin. Above that, the server lays a grid of 6 by 5 cells over the visible map and sends one number per cell. Tapping a number zooms in. Every issue is always counted.
+
+**Example.** The whole city: 3,950 problems, shown as 30 numbers. Tap "227" and the map zooms in to 181 single pins.
+
+**Read.** `countInBox` in `backend/src/main/java/com/civicfix/issue/data/CivicIssueRepository.java`, and `backend/src/main/java/com/civicfix/publicmap/PublicMapController.java`.
+
+**Interview questions**
+
+1. *Why group on the server and not in the browser?* The browser would first need all the issues. The server sends 30 small rows, however many issues there are.
+2. *Why is the middle of a group rounded too?* If a cell has one issue, its middle is the exact place of that issue. Rounding to about 11 m keeps that private.
+3. *What is a weakness of a grid?* Its lines are arbitrary: a cluster on a line is split into two numbers. Real clustering avoids that but costs more time.
+
+## 20. Measuring speed
+
+**Problem.** "It feels fast" with 5 issues says nothing about 100,000. And an average hides the people who wait.
+
+**Our solution.** A script fills a separate database with 100,000 issues and lets 10 users send requests without a pause. We sort all the times and read **p50** (the middle) and **p95** (95 of 100 were faster). When something is slow, we first find out where the time goes, and only then change code.
+
+**Example.** The map took over 500 ms, but its database queries took only about 45 ms together. An index would have changed nothing. Snapshots of the threads showed Java creating 1,500 hidden exceptions per request, because a column was called `closure_reason` and not `closureReason`. After renaming, p95 fell from 705 to 156 ms.
+
+**Read.** `docs/PERFORMANCE.md`, then `loadtest/run.mjs`, function `measure`.
+
+**Interview questions**
+
+1. *Why p95 and not the average?* 95 requests of 10 ms and 5 of 2 seconds average 110 ms. That looks fine, but every twentieth person waits 2 seconds. p95 and p99 show it.
+2. *What is weak about your test?* The load generator, backend and database share one laptop, so they slow each other down and there is no real network. The data is made up. The numbers are good for comparing before and after, not for promising a speed.
+3. *Why warm up first?* Java starts slowly and turns the code that runs often into fast machine code. Without a warm-up we would measure the start, not normal work.
+
+## 21. What a spatial index does
+
+**Problem.** "Which open issues are within 30 m of me?" Without help, the database must work out the distance to every open issue in the city.
+
+**Our solution.** A **GiST index** on the location. It puts places into boxes, and those boxes into bigger boxes. The database opens only the boxes that touch the search area, then works out the exact distance for the few issues left.
+
+**Example.** It is like finding a house: you open the map page of the right area, you do not read the whole street list of the city. In our test the index left 3 issues to check instead of about 1,035. The search took 0.14 ms instead of 20 ms.
+
+**Read.** `findOpenNear` in `backend/src/main/java/com/civicfix/issue/data/CivicIssueRepository.java`, and the plans in `loadtest/results/explain-nearby.txt`.
+
+**Interview questions**
+
+1. *Why not a normal index on latitude and longitude?* A normal index sorts by one value first. It finds a thin strip right around the city, and must check everything in it. GiST handles both directions together.
+2. *What does `EXPLAIN ANALYZE` show?* The steps PostgreSQL really took, with the rows, the time and the pages read for each step. "Index Scan" against "Seq Scan" shows whether an index was used.
+3. *Why not put an index on every column?* Each one takes space and must be updated on every write. Add one when a measured query needs it.

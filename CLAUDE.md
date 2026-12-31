@@ -30,7 +30,8 @@ Check current documentation for Spring Boot 4; many online examples target versi
 ```
 backend/     Spring Boot application
 frontend/    React application
-docs/        DESIGN.md, LEARN.md
+docs/        DESIGN.md, LEARN.md, PERFORMANCE.md
+loadtest/    seed.sql, run.mjs and their results
 compose.yaml PostgreSQL with PostGIS
 ```
 
@@ -90,6 +91,7 @@ Keep current as the project grows. Ports: backend 8081, frontend 5173, phone tes
 - Frontend: `cd frontend; npm run dev`, then open http://localhost:5173
 - On a phone (same Wi-Fi): `cd frontend; npm run phone`, then open the `https://<Wi-Fi address>:5174` it prints and accept the certificate warning. Development only; it serves a build, so run it again after changes. Never weaken the cookie settings instead.
 - Frontend checks: `cd frontend; npm run lint; npm test; npm run build`
+- Load test: see "Repeat it" in `docs/PERFORMANCE.md`. It uses its own database on port 5433 and backend on 8082. Never point it at the real database.
 
 ## Git
 
