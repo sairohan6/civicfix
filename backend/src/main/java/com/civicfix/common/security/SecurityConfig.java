@@ -1,6 +1,7 @@
 package com.civicfix.common.security;
 
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
@@ -27,12 +28,17 @@ class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             AccountCheck accounts,
+            @Value("${springdoc.api-docs.enabled}") boolean showApiDocs,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) {
         // Security errors happen before any controller, so hand them to the global exception handler.
         AuthenticationEntryPoint entryPoint = (request, response, e) ->
                 resolver.resolveException(request, response, null, e);
         AccessDeniedHandler deniedHandler = (request, response, e) ->
                 resolver.resolveException(request, response, null, e);
+
+        // Off everywhere except in development, see application-dev.yaml.
+        String[] apiDocs = showApiDocs
+                ? new String[] {"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"} : new String[0];
 
         return http
                 // The API authenticates with a bearer header, which other sites cannot attach. The only
@@ -49,6 +55,7 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/categories",
                                 "/api/v1/public/issues", "/api/v1/public/issues/*", "/api/v1/public/photos/*",
                                 "/api/v1/public/totals").permitAll()
+                        .requestMatchers(apiDocs).permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .jwt(j -> j.jwtAuthenticationConverter(authentication(accounts)))

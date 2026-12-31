@@ -1,0 +1,8 @@
+# "mvnw spring-boot:run" uses this profile. The packaged application does not.
+# API documentation: http://localhost:8081/swagger-ui.html
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    try-it-out-enabled: true
