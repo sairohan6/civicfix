@@ -22,13 +22,22 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
     @Query("""
             select u from AppUser u
-            where u.role <> com.civicfix.identity.domain.Role.CITIZEN
-              and (:departmentId is null or u.departmentId = :departmentId)
+            where u.role <> com.civicfix.identity.domain.Role.CITIZEN and u.departmentId = :departmentId
             order by u.fullName, u.id
             """)
-    List<AppUser> findStaff(Long departmentId);
+    List<AppUser> findStaff(long departmentId);
 
-    List<AppUser> findByRoleAndDepartmentIdAndEnabledTrueAndAvailableTrueOrderByFullName(
+    /** Disabled citizens are included, because otherwise nobody could find them to enable them again. */
+    @Query("""
+            select u from AppUser u
+            where u.role <> com.civicfix.identity.domain.Role.CITIZEN or not u.enabled
+            order by u.fullName, u.id
+            """)
+    List<AppUser> findAllStaffAndDisabled();
+
+    boolean existsByIdAndEnabledTrueAndSessionVersion(long id, int sessionVersion);
+
+    List<AppUser> findByRoleAndDepartmentIdAndEnabledTrueOrderByFullName(
             Role role, Long departmentId);
 
     @Query("""
