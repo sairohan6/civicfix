@@ -30,10 +30,10 @@ Rules: never touch the real data (container `civ-db-1`, port 5432, `backend/uplo
 - [x] Screenshots reviewed, Lighthouse
 
 ## 4. One million issues
-- [ ] Baseline, 10/50/100 users, mixed writes
-- [ ] Fixes one at a time
-- [ ] Two backends together
-- [ ] PERFORMANCE.md
+- [x] Baseline, 10/50/100 users, mixed writes
+- [x] Fixes one at a time
+- [x] Two backends together
+- [x] PERFORMANCE.md
 
 ## 5. Quality and security
 - [ ] Browser tests in CI

@@ -62,7 +62,7 @@ People also file one problem under different categories: is it a "blocked drain"
 
 **Problem.** Asha and Ravi stand at the same new pothole and press Send together. The server looks for nearby issues for each of them. Both searches find nothing, because neither report is saved yet. Now there are two issues for one pothole.
 
-**Our solution.** Before opening an issue, take a lock for that category in PostgreSQL. Only one person per category gets through at a time. The other waits until the first transaction has finished, and **then** searches. Now the search finds the first issue, and we ask: "Is it the same one?" We never decide that ourselves.
+**Our solution.** Before opening an issue, take a lock in PostgreSQL for that category **around that place**. The map is cut into squares of about 550 m. A report locks every square within 500 m of it, so two people near each other always want at least one square in common. Only one of them gets through at a time. The other waits until the first transaction has finished, and **then** searches. Now the search finds the first issue, and we ask: "Is it the same one?" We never decide that ourselves.
 
 **Example.**
 
@@ -77,7 +77,7 @@ People also file one problem under different categories: is it a "blocked drain"
 
 1. *Why not use Java's `synchronized`?* It ends when the method returns, which is before the commit, so the next person still would not see the new issue. It also works in only one copy of the application.
 2. *Why search after taking the lock and not before?* A search made before waiting is out of date by the time the wait ends. It would miss the issue we were waiting for.
-3. *What is the weakness of locking the whole category?* Two people reporting potholes in different parts of town also wait for each other, for a moment. That is fine for a campus. For a city, lock small map squares instead.
+3. *Why not lock the whole category? It is simpler.* We did at first. The load test showed that people in different parts of the city waited for each other, so we lock small squares now. Several locks bring a new danger, a deadlock, so everyone takes them in the same order: smallest number first.
 
 ## 5. Pressing Send twice
 
@@ -348,9 +348,9 @@ The browser asks "how many unread?" every 30 seconds. This is called **polling**
 
 ## 20. Measuring speed
 
-**Problem.** "It feels fast" with 5 issues says nothing about 100,000. And an average hides the people who wait.
+**Problem.** "It feels fast" with 5 issues says nothing about 1,000,000. And an average hides the people who wait.
 
-**Our solution.** A script fills a separate database with 100,000 issues and lets 10 users send requests without a pause. We sort all the times and read **p50** (the middle) and **p95** (95 of 100 were faster). When something is slow, we first find out where the time goes, and only then change code.
+**Our solution.** A script fills a separate database with 1,000,000 issues and lets 10, 50 or 100 users send requests without a pause. We sort all the times and read **p50** (the middle) and **p95** (95 of 100 were faster). When something is slow, we first find out where the time goes, and only then change code.
 
 **Example.** The map took over 500 ms, but its database queries took only about 45 ms together. An index would have changed nothing. Snapshots of the threads showed Java creating 1,500 hidden exceptions per request, because a column was called `closure_reason` and not `closureReason`. After renaming, p95 fell from 705 to 156 ms.
 
@@ -457,3 +457,56 @@ The browser asks "how many unread?" every 30 seconds. This is called **polling**
 1. *Why is theme.js a separate script at the top?* It must run before the first paint, or the page flashes white. It is a file because our security policy forbids scripts written inside the HTML.
 2. *What is a contrast of 4.5 to 1?* The accessibility rule (WCAG AA) for normal text. It compares how bright two colours look.
 3. *Why not just invert everything?* Photos would look wrong and status colours would lose their meaning. We only do that to the map pictures.
+
+## 27. Making a million rows fast
+
+**Problem.** With 100,000 issues everything felt quick. With 1,000,000, a word search took 20 seconds and the dashboard almost 3.
+
+**Our solution.** First measure, then change one thing, then measure again. There were four kinds of fixes:
+
+1. **An index in the order of the list.** To show the top 20, PostgreSQL walks along the index and stops after 20. Without it, it sorts everything.
+2. **Do not ask for what nobody needs.** Counting 740,112 issues takes a second. We stop counting at 10,000 and say "More than 10,000".
+3. **Group small steps.** The hourly job sends 100 updates together. Before, each made its own trip to the database.
+4. **Lock less.** Reports waited in one line per category. Now only neighbours wait for each other.
+
+**Example.** A prepared query can keep one plan for all values. The plan that is right for a street took 510 ms for the whole city. The right plan took 3 ms. We tell PostgreSQL to plan with the real values each time.
+
+**Read.** `backend/src/main/resources/db/migration/V7__one_million_issues.sql` and "What was slow" in `docs/PERFORMANCE.md`.
+
+**Interview questions**
+
+1. *Why not add an index on every column?* Every index must be updated with every write and takes space. We only added those that a measured query uses.
+2. *How do you find out why something is slow?* `EXPLAIN ANALYZE` shows what the database does. A thread snapshot (`jstack`) shows what Java does. If neither is busy, something is waiting, for example for a lock.
+3. *Where does your system break?* On my laptop at about 200 requests a second. The processor is full, and more users only wait longer. The next step would be a separate machine for the database.
+
+## 28. Remembering expensive numbers
+
+**Problem.** The dashboard needs every issue, so no index helps. With a million issues it takes over a second, and each visitor would start that work again.
+
+**Our solution.** The server remembers the answer, for 20 times as long as the work took, and never longer than a minute. So the work takes at most a twentieth of the time. A quick answer (under 100 ms) is not kept. When an answer is due, people still get the old one while **one** thread works out the new one.
+
+**Example.** The numbers took 1.4 seconds. They are kept for 28 seconds. A visitor after 30 seconds gets the old numbers at once and starts the work. The next visitor sees the new ones.
+
+**Read.** `backend/src/main/java/com/civicfix/common/memory/Remembered.java` and its test `RememberedTest.java`.
+
+**Interview questions**
+
+1. *What happens when 100 people ask and nothing is remembered yet?* One does the work and the other 99 wait for that same answer. Without this, 100 slow queries would start together. That is called a cache stampede.
+2. *Why not Redis?* It would be one more program to run. Each server can remember these few numbers itself. Two servers may then differ for up to a minute, which is fine for a dashboard.
+3. *When must you not use a cache?* When a decision depends on it. Votes, permissions and duplicate checks always ask the database.
+
+## 29. Two servers, one truth
+
+**Problem.** If two copies of the server run, something kept in the memory of one is unknown to the other. A login limit of 5 becomes 10. A Java lock stops nobody on the other server.
+
+**Our solution.** Everything that must be true for all is in PostgreSQL: locks, unique keys, counters. A script starts two servers on one database and lets them compete.
+
+**Example.** Four people report one new pothole at the same moment, two on each server. One issue is opened, and three people are asked whether it is the same one. This was repeated at 25 places.
+
+**Read.** `loadtest/two-servers.mjs`.
+
+**Interview questions**
+
+1. *What lets you add servers easily?* They are **stateless**: any server can answer any request, because sign-in is a signed token and the data is in the database.
+2. *What would you still have to change?* The photos are in a folder that both servers must see. With servers on different machines, they need shared storage.
+3. *How do two servers share a job without doing it twice?* Each takes rows with `FOR UPDATE SKIP LOCKED` and leaves out those the other one holds. A unique key is the safety net.

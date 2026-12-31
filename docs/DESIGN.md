@@ -57,7 +57,7 @@ Headline metric: **verified resolution rate** = issues closed as `CITIZEN_VERIFI
 
 | Area | Target |
 |---|---|
-| Latency | p95 under 300 ms for nearby search with 100,000 seeded issues, measured on a stated machine. The public map, the admin queue and the dashboard use the same limit. Measured: see `PERFORMANCE.md` |
+| Latency | p95 under 300 ms with 1,000,000 seeded issues and 10 users who browse and report at the same time, measured on a stated machine. Measured: see `PERFORMANCE.md` |
 | Correctness | No lost transitions or double assignment under concurrent requests, proven by tests |
 | Privacy | Public endpoints never return reporter identity; image metadata is stripped |
 | Recovery | One command backs up database and photos, another restores them; a restore was actually tested |
@@ -119,7 +119,7 @@ flowchart LR
 
 | Requested | Decision | Reason |
 |---|---|---|
-| Redis | Defer | Nothing needs it on one instance. Add it when a measurement shows a slow read, or when a second instance needs shared rate limits. |
+| Redis | No | Login limits are rows in PostgreSQL, so two instances share them. Numbers that need every issue (dashboard, start page, wide map) are remembered in each instance for at most a minute. Measured with 1,000,000 issues: the processor is the limit, which Redis would not change. |
 | WebSockets | Defer; poll every 30 s | Status changes over hours, not milliseconds. |
 | Python and OpenCV | Defer | Needs labelled data the project does not have yet. |
 | JavaScript or TypeScript | TypeScript | API types catch contract mistakes early. |
@@ -293,7 +293,7 @@ CREATE TABLE civic_issue (
   CHECK (merged_into_id IS DISTINCT FROM id)
 );
 CREATE INDEX ix_issue_location ON civic_issue USING gist (location);
-CREATE INDEX ix_issue_queue ON civic_issue (department_id, status, priority_score DESC);
+CREATE INDEX ix_issue_queue ON civic_issue (status, department_id, priority_score DESC);
 CREATE INDEX ix_issue_due ON civic_issue (due_at)
   WHERE status IN ('REPORTED','UNDER_REVIEW','ASSIGNED','IN_PROGRESS');
 
@@ -402,7 +402,7 @@ Base path `/api/v1`. Errors use RFC 9457 problem details. Lists take `page`, `si
 | GET /public/totals | public | Open, awaiting, verified and unverified counts, for the start page |
 | GET /issues/{id} | issue's admins | Details, without reporter names, and the actions its status allows |
 | GET /issues/{id}/timeline | its reporters and admins | Status history, without saying who acted |
-| GET /issues?status&departmentId&categoryId&severity&overdue&q | admin | Work queue, highest priority first, with the reasons for each score. `q` is an issue number or words from its reports |
+| GET /issues?status&departmentId&categoryId&severity&overdue&q | admin | Work queue, highest priority first, with the reasons for each score. `q` is an issue number or words from its reports. `totalItems` stops at 10,001, which means "more than 10,000" |
 | POST /issues/{id}/review | dept admin | Accept, set severity, approve photos |
 | POST /issues/{id}/photos | dept admin | Approve report photos and after-photos, in any status |
 | POST /issues/{id}/reject | dept admin | Reason required |
@@ -493,7 +493,7 @@ They are saved in the same transaction as the change. Nobody is told about their
 
 | Challenge | Approach |
 |---|---|
-| Two people report the same new pothole at once, and both checks find nothing | `pg_advisory_xact_lock` on the category, then recheck inside the transaction. If a new candidate has appeared, return 409 with candidates and let the citizen choose. A client that has already seen those candidates sends their ids to continue. |
+| Two people report the same new pothole at once, and both checks find nothing | `pg_advisory_xact_lock` on the category and the map squares (550 m) within 500 m, always in the same order, then recheck inside the transaction. If a new candidate has appeared, return 409 with candidates and let the citizen choose. A client that has already seen those candidates sends their ids to continue. |
 | Double tap or network retry | Unique `(reporter_id, idempotency_key)`; return the original result. |
 | Two admins act on one issue | Each action sends the `version` it was based on. The server locks the row, compares, and the loser gets 409. Unique active-assignment index as a backstop. |
 | Phone GPS is inaccurate | Store accuracy, let the user move the pin, and suggest duplicates instead of merging automatically. |
@@ -504,7 +504,7 @@ They are saved in the same transaction as the change. Nobody is told about their
 | Scheduled jobs run twice with two instances | Claim rows with `FOR UPDATE SKIP LOCKED`. A unique key lets only one run record an escalation, and only that run notifies. |
 | Spam reports | Limit submissions per user and logins per IP and account; show rejection rate to admins. |
 
-The category lock serialises new submissions in one category. That is fine at this size. If it shows up in measurements, lock geographic cells instead.
+The first version locked the whole category. The load test showed people in different parts of the city waiting for each other, so the lock now covers only the squares around the place. 500 m is the largest duplicate radius a category may have.
 
 ## 11. Milestones
 
