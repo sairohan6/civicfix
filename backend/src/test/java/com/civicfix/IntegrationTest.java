@@ -13,10 +13,11 @@ import org.springframework.context.annotation.Import;
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(properties = {
     "civicfix.auth.jwt-secret=" + IntegrationTest.JWT_SECRET,
-    "civicfix.media.directory=target/test-uploads"
+    "civicfix.media.directory=target/test-uploads",
+    "civicfix.escalation.cron=-" // tests run this job themselves
 })
 @AutoConfigureMockMvc
-@Import({TestInfrastructure.class, ReportTestClient.class})
+@Import({TestInfrastructure.class, ReportTestClient.class, IssueJourney.class})
 public @interface IntegrationTest {
 
     String JWT_SECRET = "test-only-secret-test-only-secret-0123";
