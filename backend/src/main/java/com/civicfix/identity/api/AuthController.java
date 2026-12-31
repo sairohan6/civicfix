@@ -28,8 +28,9 @@ class AuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    UserResponse register(@Valid @RequestBody RegisterRequest request) {
-        return UserResponse.from(auth.register(request.email(), request.password(), request.fullName()));
+    UserResponse register(@Valid @RequestBody RegisterRequest request, HttpServletRequest http) {
+        return UserResponse.from(auth.register(
+                request.email(), request.password(), request.fullName(), http.getRemoteAddr()));
     }
 
     @PostMapping("/login")

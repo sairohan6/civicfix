@@ -13,7 +13,7 @@ class TestInfrastructure {
     @Bean
     @ServiceConnection
     PostgreSQLContainer postgres() {
-        // Same image as compose.yaml.
+        // Same image as in the compose files.
         return new PostgreSQLContainer(
                 DockerImageName.parse("postgis/postgis:18-3.7").asCompatibleSubstituteFor("postgres"));
     }

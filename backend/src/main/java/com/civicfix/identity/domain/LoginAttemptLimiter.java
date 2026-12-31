@@ -22,6 +22,8 @@ import org.springframework.stereotype.Component;
 @Component
 class LoginAttemptLimiter {
 
+    private static final String TOO_MANY_LOGINS = "Too many failed sign-ins. Try again later.";
+
     private record Window(int failures, Instant endsAt) {}
 
     private final JdbcClient jdbc;
@@ -36,8 +38,14 @@ class LoginAttemptLimiter {
 
     /** Must not run inside a transaction that a wrong password rolls back. */
     void begin(String email, String ip) {
-        count(accountKey(email, ip), properties.maxFailuresPerAccount());
-        count(ipKey(ip), properties.maxFailuresPerIp());
+        count(accountKey(email, ip), properties.maxFailuresPerAccount(), TOO_MANY_LOGINS);
+        count(ipKey(ip), properties.maxFailuresPerIp(), TOO_MANY_LOGINS);
+    }
+
+    /** Counts every try, also with an email that is taken, so nobody can test a list of emails. */
+    void beginRegistration(String ip) {
+        count(Hashes.sha256("register:" + ip), properties.maxRegistrationsPerIp(),
+                "Too many new accounts from this network. Try again later.");
     }
 
     void succeeded(String email, String ip) {
@@ -52,7 +60,7 @@ class LoginAttemptLimiter {
     }
 
     /** One statement: PostgreSQL locks the row, so attempts at the same moment get different numbers. */
-    private void count(String key, int max) {
+    private void count(String key, int max, String message) {
         Instant now = clock.instant();
         Window window = jdbc.sql("""
                 insert into login_attempt as a (key, failures, ends_at) values (:key, 1, :endsAt)
@@ -65,8 +73,7 @@ class LoginAttemptLimiter {
                 .param("endsAt", now.plus(properties.loginWindow()).atOffset(ZoneOffset.UTC))
                 .query((row, n) -> new Window(row.getInt(1), row.getTimestamp(2).toInstant())).single();
         if (window.failures() > max) {
-            throw new TooManyRequestsException(
-                    "Too many failed sign-ins. Try again later.", Duration.between(now, window.endsAt()));
+            throw new TooManyRequestsException(message, Duration.between(now, window.endsAt()));
         }
     }
 

@@ -63,8 +63,9 @@ public class AuthService {
         this.dummyHash = passwordEncoder.encode("no-such-user");
     }
 
-    @Transactional
-    public AppUser register(String email, String password, String fullName) {
+    /** Not one transaction, because a refused registration must still be counted. */
+    public AppUser register(String email, String password, String fullName, String ip) {
+        limiter.beginRegistration(ip);
         String normalized = normalize(email);
         if (users.findByEmail(normalized).isPresent()) {
             throw new ConflictException(EMAIL_TAKEN);

@@ -502,7 +502,7 @@ They are saved in the same transaction as the change. Nobody is told about their
 | Unsafe uploads | Check file signature, cap size and pixel count, re-encode to JPEG (which drops metadata), use random names, and serve with `nosniff`. |
 | Faces and number plates in photos | Photos stay private until an admin approves them. |
 | Scheduled jobs run twice with two instances | Claim rows with `FOR UPDATE SKIP LOCKED`. A unique key lets only one run record an escalation, and only that run notifies. |
-| Spam reports | Limit submissions per user and logins per IP and account; show rejection rate to admins. |
+| Spam reports | Limit submissions per user, new accounts per IP, and logins per IP and account; show rejection rate to admins. |
 
 The first version locked the whole category. The load test showed people in different parts of the city waiting for each other, so the lock now covers only the squares around the place. 500 m is the largest duplicate radius a category may have.
 

@@ -12,7 +12,8 @@ public record AuthProperties(
         Duration refreshTokenTtl,
         Duration loginWindow,
         int maxFailuresPerAccount,
-        int maxFailuresPerIp) {
+        int maxFailuresPerIp,
+        int maxRegistrationsPerIp) {
 
     public AuthProperties {
         // HS256 needs a key at least as long as its 256-bit output. Fail at startup, not at first login.
