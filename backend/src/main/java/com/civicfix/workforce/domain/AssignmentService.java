@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,13 +23,19 @@ public class AssignmentService {
     private final AssignmentRepository assignments;
     private final IssueLifecycleService lifecycle;
     private final UserService users;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     AssignmentService(
-            AssignmentRepository assignments, IssueLifecycleService lifecycle, UserService users, Clock clock) {
+            AssignmentRepository assignments,
+            IssueLifecycleService lifecycle,
+            UserService users,
+            ApplicationEventPublisher events,
+            Clock clock) {
         this.assignments = assignments;
         this.lifecycle = lifecycle;
         this.users = users;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -42,11 +49,23 @@ public class AssignmentService {
                 .filter(u -> u.isEnabled() && u.isAvailable())
                 .orElseThrow(() -> new InvalidFieldException(
                         "workerId", "Choose an available worker of this issue's department."));
-        if (workerId == activeWorkerIds(List.of(issueId)).getOrDefault(issueId, 0L)) {
+        Long previous = activeWorkerIds(List.of(issueId)).get(issueId);
+        if (previous != null && previous == workerId) {
             throw new InvalidFieldException("workerId", "This worker already has this issue.");
         }
         assignments.endActive(issueId, clock.instant());
         assignments.save(new Assignment(issueId, workerId, adminId, clock.instant()));
+        events.publishEvent(new TaskChanged(issueId, workerId, previous));
+    }
+
+    /** Takes the task from its worker, if there is one, before the work is done. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void withdraw(long issueId) {
+        Long worker = activeWorkerIds(List.of(issueId)).get(issueId);
+        if (worker != null) {
+            endActive(issueId);
+            events.publishEvent(new TaskChanged(issueId, null, worker));
+        }
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
