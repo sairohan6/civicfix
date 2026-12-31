@@ -40,7 +40,7 @@ class PublicMapTest {
 
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.<Map<String, Object>>read("$.items[0]"))
-                .containsOnlyKeys("id", "category", "status", "closureReason", "latitude", "longitude", "reportedAt")
+                .containsOnlyKeys("id", "category", "status", "closureReason", "latitude", "longitude", "reportedAt", "photos")
                 .containsEntry("latitude", 17.4123).containsEntry("longitude", 78.5123);
         assertThat(response.body()).doesNotContain("Private Name", "needs fixing", "17.41234");
     }

@@ -202,6 +202,7 @@ class ReviewApiTest {
             case REJECT -> reject(admin, issue, "Not a public road");
             case ASSIGN -> assign(admin, issue, worker);
             case MERGE -> merge(admin, issue, target);
+            default -> throw new IllegalArgumentException("Not an admin action");
         };
 
         assertThat(result.status()).isEqualTo(action.allowedFrom(from) ? 204 : 409);
@@ -209,7 +210,7 @@ class ReviewApiTest {
     }
 
     static Stream<Arguments> everyCombination() {
-        return Stream.of(IssueAction.values())
+        return Stream.of(IssueAction.values()).filter(a -> a.actor() == IssueAction.Actor.ADMIN)
                 .flatMap(a -> Stream.of(IssueStatus.values()).map(s -> Arguments.of(a, s)));
     }
 
