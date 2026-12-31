@@ -117,6 +117,15 @@ class PublicMapTest {
         assertThat(client.get(client.citizen(), "/api/v1/reports/mine/" + issue).status()).isEqualTo(404);
     }
 
+    @Test
+    void aCrowdedStreetIsCountedExactly() {
+        crowd(501, 78.45);
+        crowd(3, 78.4521); // about 200 m further on
+
+        assertThat(client.get(null, "/api/v1/public/issues?bbox=78.449,17.409,78.452,17.411").<Integer>read("$.total")).isEqualTo(501);
+        assertThat(client.get(null, "/api/v1/public/issues?bbox=78.449,17.409,78.453,17.411").<Integer>read("$.total")).isEqualTo(504);
+    }
+
     private void crowd(int count, double longitude) {
         jdbc.sql("""
                 insert into civic_issue (category_id, department_id, location, due_at)

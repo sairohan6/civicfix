@@ -67,6 +67,12 @@ test.each(['CITIZEN', 'WORKER'] as const)('a %s has no admin pages', async (role
   expect(screen.queryByRole('link', { name: 'Queue' })).not.toBeInTheDocument()
 })
 
+test('a very long queue does not pretend to know its exact length', async () => {
+  const items = [{ issue, reporters: 2, worker: null, mayBeFailedFixOf: [], newReportsNearby: [], escalationLevel: null, repairLocation: null }]
+  open('/admin', 'DEPT_ADMIN', { '/issues': ok({ items, page: 0, size: 20, totalItems: 10_001, totalPages: 501 }) })
+  expect(await screen.findByText(/More than 10,000 issues/)).toBeInTheDocument()
+})
+
 test('the queue starts with what needs a decision and marks overdue issues', async () => {
   const queries: unknown[] = []
   const user = open('/admin', 'DEPT_ADMIN', {

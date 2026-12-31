@@ -105,6 +105,21 @@ class TransferAndSearchTest {
         assertThat(client.get(asha, "/api/v1/issues?q=charminar").status()).isEqualTo(403);
     }
 
+    @Test
+    void theQueueStopsCountingAtTenThousand() {
+        jdbc.sql("""
+                insert into civic_issue (category_id, department_id, location, due_at)
+                select c.id, c.department_id, ST_SetSRID(ST_MakePoint(78.5, 17.4), 4326)::geography, now()
+                from category c, generate_series(1, ?) where c.id = ?
+                """).params(10_500, pothole).update();
+
+        Result queue = client.get(admin, "/api/v1/issues?status=REPORTED&page=400");
+        assertThat(queue.<Integer>read("$.totalItems")).isEqualTo(10_001); // means: more than 10,000
+        assertThat(queue.<List<Object>>read("$.items")).hasSize(20);
+        assertThat(client.get(admin, "/api/v1/issues?status=ASSIGNED").<Integer>read("$.totalItems")).isZero();
+        client.clearMap();
+    }
+
     private List<Integer> ids(long person, String more) {
         return client.get(person, "/api/v1/issues?status=REPORTED" + more).read("$.items[*].issue.id");
     }
