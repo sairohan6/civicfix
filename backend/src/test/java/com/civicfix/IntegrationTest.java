@@ -14,7 +14,8 @@ import org.springframework.context.annotation.Import;
 @SpringBootTest(properties = {
     "civicfix.auth.jwt-secret=" + IntegrationTest.JWT_SECRET,
     "civicfix.media.directory=target/test-uploads/${test.process:1}",
-    "civicfix.escalation.cron=-" // tests run this job themselves
+    "civicfix.escalation.cron=-", // tests run this job themselves
+    "civicfix.remember.slower-than=1h" // tests want the numbers of this moment
 })
 @AutoConfigureMockMvc
 @Import({TestInfrastructure.class, ReportTestClient.class, IssueJourney.class})

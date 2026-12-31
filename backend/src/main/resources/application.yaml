@@ -8,16 +8,25 @@ spring:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${POSTGRES_DB:civicfix}
     username: ${POSTGRES_USER:civicfix}
     password: ${POSTGRES_PASSWORD:}
+    hikari:
+      # PostgreSQL may otherwise reuse one plan for every map view and every place. A plan that suits a
+      # street is a hundred times too slow for the whole city. See docs/PERFORMANCE.md.
+      connection-init-sql: set plan_cache_mode = force_custom_plan
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
     properties:
       hibernate.jdbc.time_zone: UTC
+      # The hourly priority job changes many rows. This sends them together instead of one by one.
+      hibernate.jdbc.batch_size: 100
+      hibernate.order_updates: true
 
   servlet:
     multipart:
       max-file-size: 10MB
+      # Otherwise every small text field of a report becomes a file on disk for a moment.
+      file-size-threshold: 1MB
       max-request-size: 31MB # three photos plus the text fields
   data:
     web:
@@ -35,6 +44,13 @@ management:
     web:
       exposure:
         include: health
+
+# The API documentation is for developers. application-dev.yaml turns it on.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
 
 civicfix:
   # Read once at startup, and only while there is no super admin. See FirstAdmin.
@@ -63,3 +79,5 @@ civicfix:
     interval: 1h
   escalation:
     cron: "0 * * * * *" # every minute; it only looks at overdue issues
+  remember:
+    slower-than: 100ms # quicker answers are worked out fresh every time. See Remembered.
