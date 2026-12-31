@@ -1,21 +1,34 @@
+# At most two pull requests per kind: small updates together, and major ones together, which need a closer look.
 version: 2
 updates:
   - package-ecosystem: maven
     directory: /backend
     schedule: { interval: weekly }
     groups:
-      minor: { update-types: [minor, patch] }
+      minor: { patterns: ["*"], update-types: [minor, patch] }
+      major: { patterns: ["*"], update-types: [major] }
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
     groups:
-      minor: { update-types: [minor, patch] }
+      minor: { patterns: ["*"], update-types: [minor, patch] }
+      major: { patterns: ["*"], update-types: [major] }
   - package-ecosystem: docker
     directories: [/backend, /frontend]
     schedule: { interval: monthly }
+    ignore:
+      # The project needs JDK 21, and the build refuses any other version.
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
+    groups:
+      images: { patterns: ["*"] }
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: monthly }
+    groups:
+      images: { patterns: ["*"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
+    groups:
+      actions: { patterns: ["*"] }
