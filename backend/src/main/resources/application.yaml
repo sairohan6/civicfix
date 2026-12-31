@@ -37,6 +37,8 @@ management:
         include: health
 
 civicfix:
+  # Read once at startup, and only while there is no super admin. See FirstAdmin.
+  first-admin-email: ${FIRST_ADMIN_EMAIL:}
   auth:
     jwt-secret: ${JWT_SECRET}
     issuer: civicfix

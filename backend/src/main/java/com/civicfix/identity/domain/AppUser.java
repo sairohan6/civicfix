@@ -79,6 +79,16 @@ public class AppUser {
         return departmentId;
     }
 
+    public boolean isAvailable() {
+        return available;
+    }
+
+    /** Only through {@link UserService}. The table checks that staff have a department and others do not. */
+    void changeRole(Role role, Long departmentId) {
+        this.role = role;
+        this.departmentId = departmentId;
+    }
+
     public boolean isEnabled() {
         return enabled;
     }
