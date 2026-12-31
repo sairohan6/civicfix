@@ -1,10 +1,11 @@
 import { Camera, ImagePlus, X } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Button } from '../../components/Button'
 import { FieldGroup } from '../../components/FieldShell'
 import { maxPhotos, preparePhoto, type PickedPhoto } from './photos'
 
 interface Props {
+  /** From usePhotos, which also releases the previews. */
   photos: PickedPhoto[]
   onChange: (update: (photos: PickedPhoto[]) => PickedPhoto[]) => void
   error?: string
@@ -20,13 +21,6 @@ export function PhotoPicker({ photos, onChange, error, label = 'Photos', hint = 
   const gallery = useRef<HTMLInputElement>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-
-  // Previews hold the photo in memory until they are released.
-  const current = useRef(photos)
-  useEffect(() => {
-    current.current = photos
-  }, [photos])
-  useEffect(() => () => current.current.forEach((photo) => URL.revokeObjectURL(photo.previewUrl)), [])
 
   async function add(input: HTMLInputElement) {
     const files = [...(input.files ?? [])]
@@ -61,7 +55,7 @@ export function PhotoPicker({ photos, onChange, error, label = 'Photos', hint = 
         <ul className="mt-2 grid grid-cols-3 gap-3 sm:max-w-md">
           {photos.map((photo, index) => (
             <li key={photo.id} className="relative">
-              <img src={photo.previewUrl} alt={`Photo ${index + 1}`} className="aspect-square w-full rounded-lg border border-line object-cover" />
+              <img src={photo.previewUrl} alt={`Photo ${index + 1}`} className="aspect-square w-full rounded-lg bg-canvas border border-line object-cover" />
               <button type="button" aria-label={`Remove photo ${index + 1}`} onClick={() => remove(photo)}
                 className="absolute top-0 right-0 grid size-11 place-items-center rounded-tr-lg rounded-bl-lg bg-surface text-ink hover:bg-canvas">
                 <X className="size-5" aria-hidden="true" />

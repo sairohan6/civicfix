@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { toProblem } from '../../api/problem'
 import { useLoaded } from '../../api/useLoaded'
 import { confirmFix, disputeFix, getFix, type FixToJudge } from '../../api/verification'
@@ -7,17 +7,24 @@ import { formatDate } from '../../components/formatDate'
 import { TextArea } from '../../components/Input'
 import { useToast } from '../../components/toast'
 import { PhotoPicker } from './PhotoPicker'
-import type { PickedPhoto } from './photos'
-import { ReportPhoto } from './ReportPhoto'
+import { usePhotos } from './usePhotos'
 
 /** Asks a reporter whether the repair worked. Only their answers can close an issue as verified. */
-export function FixQuestion({ issueId, onAnswered }: { issueId: number; onAnswered: () => void }) {
+export function FixQuestion({ issueId, onLoaded, onAnswered }: {
+  issueId: number
+  /** The page around it shows the photos of the repair. */
+  onLoaded: (fix: FixToJudge) => void
+  onAnswered: () => void
+}) {
   const load = useCallback((signal: AbortSignal) => getFix(issueId, signal), [issueId])
   const { data: fix, failure, reload } = useLoaded(load)
+  useEffect(() => {
+    if (fix) onLoaded(fix)
+  }, [fix, onLoaded])
 
   return (
-    <section aria-label="Is it fixed?" className="mt-4 rounded-lg border border-line bg-canvas p-4">
-      <h4 className="font-semibold">Is it fixed?</h4>
+    <section aria-label="Is it fixed?" className="rounded-xl border-2 border-resolved bg-surface p-5">
+      <h2 className="text-heading">Is it fixed?</h2>
       {failure ? (
         <>
           <p role="alert" className="mt-1 text-danger">{failure}</p>
@@ -33,10 +40,10 @@ export function FixQuestion({ issueId, onAnswered }: { issueId: number; onAnswer
 }
 
 function Fix({ issueId, fix, onAnswered }: { issueId: number; fix: FixToJudge; onAnswered: () => void }) {
-  const { round, afterPhotoIds, myAnswer, mayAnswer, votes } = fix
+  const { round, myAnswer, mayAnswer, votes } = fix
   const showToast = useToast()
   const [disputing, setDisputing] = useState(false)
-  const [photos, setPhotos] = useState<PickedPhoto[]>([])
+  const [photos, setPhotos] = usePhotos()
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -75,10 +82,7 @@ function Fix({ issueId, fix, onAnswered }: { issueId: number; fix: FixToJudge; o
 
   return (
     <>
-      <p className="mt-1 text-muted">The team says the work is done. This is what it looks like now:</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {afterPhotoIds.map((id, index) => <ReportPhoto key={id} id={id} label={`photo ${index + 1} of the repair`} />)}
-      </div>
+      <p className="mt-1 text-muted">The team says the work is done. Compare the photos, or go and look.</p>
       <p className="mt-3 text-caption text-muted">
         {votes.confirmed} of {votes.voters} {votes.voters === 1 ? 'person has' : 'people have'} confirmed. More than half
         are needed by {formatDate(votes.closesAt)}. After that it closes as not verified.
